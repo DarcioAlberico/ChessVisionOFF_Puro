@@ -29,8 +29,9 @@ from PyQt6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPaintEvent, QPen, QPixmap
 from PyQt6.QtWidgets import QToolTip, QWidget
 
+from chess_diagram_ocr import marcas_de_casa as mc
 from chess_diagram_ocr.qt import tema
-from chess_diagram_ocr.qt.desenho_de_marcas import pintar_anel
+from chess_diagram_ocr.qt.desenho_de_marcas import pintar_anel, pintar_marcas
 from chess_diagram_ocr.qt.imagens import pixmap_de_rgb
 from chess_diagram_ocr.ui import recorte_do_diagrama as regra
 from chess_diagram_ocr.ui import tokens
@@ -81,6 +82,7 @@ class PainelDeRecorte(QWidget):
         self._selecionada: int | None = None
         self._leituras: Any = None
         """A matriz (64, 13), para a dica. `None` sem leitura -- a dica vira só o nome da casa."""
+        self._marcas = mc.MarcasDoDiagrama()
         self.setMinimumSize(LADO_MINIMO, LADO_MINIMO)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -104,10 +106,21 @@ class PainelDeRecorte(QWidget):
         self._leituras = leituras
         self._apontada = None
         self._selecionada = None
+        self._marcas = mc.MarcasDoDiagrama()
         self.update()
 
     def limpar(self) -> None:
         self.mostrar(None)
+
+    def definir_marcas(self, marcas: mc.MarcasDoDiagrama) -> None:
+        """As marcas anotadas no tabuleiro ao lado, em contorno azul sobre o impresso: é aqui que se
+        confere se o lugar bate. `mostrar` as apaga, porque são do diagrama que saiu."""
+        if marcas != self._marcas:
+            self._marcas = marcas
+            self.update()
+
+    def marcas(self) -> mc.MarcasDoDiagrama:
+        return self._marcas
 
     def tem_recorte(self) -> bool:
         return self._mapa is not None
@@ -241,6 +254,13 @@ class PainelDeRecorte(QWidget):
             return
         pintor.drawPixmap(area, self._mapa)
         self._desenhar_hesitacao(pintor)
+        if not self._marcas.vazia:
+            # Só contorno e numa cor só, como no recorte da importação: a tinta cheia esconderia o
+            # símbolo impresso que a pessoa está conferindo.
+            pintar_marcas(
+                pintor, self._marcas, area.x(), area.y(), area.width() / 8,
+                virado=self._virado, cor_unica=tema.cor_atual(tokens.SETA_AZUL),
+            )
         if self._selecionada is not None:
             self._anel(pintor, self._selecionada, tema.cor_atual(tokens.CONTORNO_DE_SELECAO))
         if self._apontada is not None and self._apontada != self._selecionada:

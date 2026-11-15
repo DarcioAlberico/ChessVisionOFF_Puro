@@ -86,6 +86,17 @@ em alguma casa, ambar, `?`) e **corrigido** (correcao feita no editor e ainda na
 `✎`), alem de lido, pronto e dispensado. Regra em `ui/recorte_do_diagrama.py` e
 `ui/page_overlay.py`; pintura em `qt/painel_de_recorte.py` e `qt/visor.py`.
 
+**O Resultado tambem anota as marcas impressas**, com a mesma paleta **Marcas** da conferencia
+da importacao, ao lado da paleta de pecas: bolinha, estrela, X, cruz e outra marca vao numa casa
+com um clique (no tabuleiro ou no recorte); seta, reta e moldura se desenham arrastando no
+tabuleiro. **Marcar esvazia a casa**, e a caixa que desliga isso aparece abaixo do material junto
+com a lista das marcas do diagrama. Como a imagem de um diagrama de pagina so existe depois do
+**Salvar**, as marcas ficam presas ao diagrama ate la -- trocar de diagrama ou de pagina e voltar
+as traz junto -- e vao para `data/marcas/anotacoes.json` com a amostra, pela imagem dela; dali
+em diante cada anotacao vai direto para o disco. A amostra aberta pela aba Dataset mostra a
+marca anotada antes, inclusive a da conferencia da importacao. O recorte mostra as marcas em
+contorno azul. Regra em `ui/marcas_do_editor.py`.
+
 ## Como a interface chegou aqui (Tkinter -> PyQt6)
 
 O produto foi em Tkinter + `ttkbootstrap` ate 2026-08-31, num arquivo `app_tkinter.py` de 2.327

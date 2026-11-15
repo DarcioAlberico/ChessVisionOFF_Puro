@@ -223,12 +223,12 @@ divisão, não o toolkit, que este documento descreve.
 | `painel_de_rotulagem.py` | A aba Rotulagem: a bancada de rotulagem e treino por livro da suíte, dentro desta janela. |
 | `painel_de_treino.py` | A tela de treino: a agenda do dia, o exercício e o placar (S-539 a S-541); a decisão é de `ui/treino_declarado.py`. |
 | `painel_principal.py` | O painel principal: os quatro painéis do diagrama como modos da aba `Livro`, e não como abas (OCR_UI passo 17). |
-| `paleta_de_marcas.py` | A paleta de marcas da conferência de importação: o que o próximo gesto põe no tabuleiro. |
+| `paleta_de_marcas.py` | A paleta de marcas da conferência de importação e do Resultado: o que o próximo gesto põe no tabuleiro. |
 | `paleta_de_pecas.py` | A paleta de peças da aba Resultado: doze peças, apagar e o pincel visível (S-65/S-506). |
 | `revisao_para_o_caderno.py` | *Trazer as correções da Revisão de texto*: o R7 de volta, do lado do tronco. |
 | `rolagem.py` | A aba que rola quando não cabe na tela (S-552). |
 | `rotulo.py` | O rótulo que encolhe em vez de empurrar a janela, e o separador de bloco (F9-C2). |
-| `tabuleiro_de_marcas.py` | O tabuleiro da conferência de importação: corrige peças e anota as marcas impressas. |
+| `tabuleiro_de_marcas.py` | O tabuleiro da conferência de importação e do Resultado: corrige peças e anota as marcas impressas. |
 | `trilho.py` | O trilho de páginas: uma miniatura por página, com estado, ao lado do visor (OCR_UI passo 17); o que cada uma diz é de `ui/trilho.py`. |
 | `vazio.py` | O estado vazio: título, frase e o botão que resolve, dentro do vazio (F9-C2). |
 
@@ -282,6 +282,7 @@ porque o teste dele continua verde medindo a decisão sozinha.
 | `viewport.py` | A vista da página: o que a roda faz, para onde o zoom puxa, quanto cabe (S-70). |
 | `page_overlay.py` | Onde estão os diagramas da página exibida, para desenhá-los e para clicá-los (S-68). |
 | `page_results.py` | Os resultados de OCR guardados por página, para navegar sem perder o reconhecimento, e o que a tela faz com a resposta de uma leitura (`responder_a_leitura`, S-867). |
+| `marcas_do_editor.py` | As marcas impressas dos diagramas abertos no Resultado: presas ao diagrama até o Salvar, e depois no `anotacoes.json` pela imagem da amostra. |
 | `cortina.py` | A cortina de comparação: onde fica a divisa entre o antes e o depois (F9). |
 | `trilho.py` | O que o trilho de páginas diz de cada página (OCR_UI passo 17). |
 | `mesa.py` | A mesa de texto: o PDF à esquerda e o editor à direita, na própria janela (S-640/S-645). |
@@ -584,7 +585,7 @@ duplicado e uma linha para um arquivo que este repositório nunca teve.
 | `data/faixas_para_transcrever/` | os PNGs das 123 faixas de legenda exportados por `cvoff-texto-placar --exportar`, um por linha da referência, mais o `indice.json` que liga número a livro e página — **a imagem que os motores leem**, para a transcrição humana da S-183 | não — **sob demanda**: nasce no `--exportar` e é refeito a partir de `docs/metrics/texto_faixa_referencia.jsonl`. São recortes de PDF protegido, como o `review_cache` |
 | `data/djvu_convertidos/` | o PDF de cada livro em DjVu já aberto (`djvu_io`). Descartável: apagado, o livro é convertido de novo na abertura seguinte | não — **sob demanda**: nasce ao abrir o primeiro DjVu |
 | `data/importacao/` | o andamento de cada pasta aberta em *Importar imagens*: um `.json` por pasta e origem, com o status e a leitura de cada imagem. O que um lote decidiu vale para os outros, pelo caminho inteiro da imagem | não — **sob demanda**: nasce ao abrir a primeira pasta |
-| `data/marcas/anotacoes.json` | **as marcas impressas nos diagramas**, anotadas à mão na conferência da importação: as de casa por nome da casa e os traços em unidades de casa, pelo SHA-256 da imagem. É o rótulo do dataset de marcas e fica fora do `labels.csv` de propósito: a marca não é peça. Sem entrada quer dizer que ninguém anotou, e não que a imagem não tem marca. Arquivo ilegível desliga a paleta e nunca é sobrescrito | não — **sob demanda**: nasce na primeira anotação |
+| `data/marcas/anotacoes.json` | **as marcas impressas nos diagramas**, anotadas à mão na conferência da importação e no Resultado: as de casa por nome da casa e os traços em unidades de casa, pelo SHA-256 da imagem (no Resultado, a do PNG da amostra, que só existe depois do Salvar). É o rótulo do dataset de marcas e fica fora do `labels.csv` de propósito: a marca não é peça. Sem entrada quer dizer que ninguém anotou, e não que a imagem não tem marca. Arquivo ilegível desliga a paleta e nunca é sobrescrito | não — **sob demanda**: nasce na primeira anotação |
 | `models/*.pt` | checkpoints, com semente, split e métrica gravados | não |
 | `PGN/<livro>.pgn` | as posições aceitas | não |
 | `PGN/<livro>.review.pgn` | as rejeitadas e as de baixa confiança, com o motivo | não |

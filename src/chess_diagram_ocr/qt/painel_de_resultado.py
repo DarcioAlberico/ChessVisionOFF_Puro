@@ -68,6 +68,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from chess_diagram_ocr import marcas_de_casa as mc
 from chess_diagram_ocr.config import DEFAULT_DPI, DEFAULT_MAX_BOARDS
 from chess_diagram_ocr.fen_utils import is_valid_fen, square_name
 from chess_diagram_ocr.qt import atalhos as qt_atalhos
@@ -77,9 +78,10 @@ from chess_diagram_ocr.qt.atalhos import sequencia_qt
 from chess_diagram_ocr.qt.barra import BarraFluida
 from chess_diagram_ocr.qt.dica import DicaEmDesabilitado, dica_em
 from chess_diagram_ocr.qt.painel_de_recorte import PainelDeRecorte
+from chess_diagram_ocr.qt.paleta_de_marcas import PaletaDeMarcas
 from chess_diagram_ocr.qt.paleta_de_pecas import PaletaDePecas
 from chess_diagram_ocr.qt.rotulo import CampoQueAvisaQueContinua
-from chess_diagram_ocr.qt.tabuleiro_editavel import TabuleiroEditavel
+from chess_diagram_ocr.qt.tabuleiro_de_marcas import TabuleiroDeMarcas
 from chess_diagram_ocr.semantics import compose_fen
 from chess_diagram_ocr.service import OcrService, RecognitionOrigin, RecognizedDiagram
 from chess_diagram_ocr.ui import (
@@ -98,6 +100,7 @@ from chess_diagram_ocr.ui import recorte_do_diagrama as regra_do_recorte
 from chess_diagram_ocr.ui.editor_model import DiagramEditorModel, DiagramState, EditorBinding, SaveKind, SaveTarget
 from chess_diagram_ocr.ui.historico import Historico
 from chess_diagram_ocr.ui.legality import ILLEGAL_SAVE_TITLE, explain_position, illegal_save_question
+from chess_diagram_ocr.ui.marcas_do_editor import MarcasDoEditor
 from chess_diagram_ocr.ui.page_results import (
     PageOcrParams,
     PageResults,
@@ -240,11 +243,24 @@ class PainelDeResultado(QWidget):
         *,
         csv_de_rotulos: Path,
         parent: QWidget | None = None,
+        arquivo_de_marcas: Path | None = None,
     ) -> None:
         super().__init__(parent)
         self._servico = servico
         self._segunda_em_curso: Any = None
         self._csv_de_rotulos = Path(csv_de_rotulos)
+        self.anotacoes = MarcasDoEditor(
+            arquivo_de_marcas
+            if arquivo_de_marcas is not None
+            else self._csv_de_rotulos.parent / mc.ARQUIVO_DAS_MARCAS.parent.name / mc.ARQUIVO_DAS_MARCAS.name
+        )
+        """As marcas impressas de cada diagrama aberto, até e depois do Salvar.
+
+        **Ao lado do `labels.csv`, como `samples/`**: a anotação aponta para o PNG da amostra pelo
+        nome, e um dataset em outra pasta tem as amostras dele. No padrão é o mesmo
+        `data/marcas/anotacoes.json` da conferência da importação."""
+        self._marcas_que_falharam = 0
+        """Quantas amostras do «Salvar todos» entraram sem as marcas, para a frase final dizer."""
         self.modelo = DiagramEditorModel()
         self.historico: Historico[DiagramState] = Historico(DiagramState())
         """A pilha de desfazer, **por diagrama, com o lado e a procedência** (S-229; OCR_UI C2, A7;
@@ -341,10 +357,13 @@ class PainelDeResultado(QWidget):
         # nomeia um comando -- que é o critério de `ui/strings.py`.
         grupo = QGroupBox("Reconhecido (clique e arraste para corrigir)", self.divisor)
         dentro = QHBoxLayout(grupo)
-        self.tabuleiro = TabuleiroEditavel(grupo)
+        # **O tabuleiro de marcas, e não o editável puro**: sem marca na mão ele é o editável
+        # inteiro; com uma, o clique anota a marca impressa (ver `qt/tabuleiro_de_marcas.py`).
+        self.tabuleiro = TabuleiroDeMarcas(grupo)
         self.tabuleiro.posicao_mudou.connect(self._tabuleiro_mudou)
         self.tabuleiro.selecao_mudou.connect(self._casa_selecionada)
         self.tabuleiro.recado.connect(self.estado)
+        self.tabuleiro.marcas_mudaram.connect(self._marcas_mudaram)
         dentro.addWidget(self.tabuleiro, 1)
         # **A paleta é do tabuleiro, e por isso ela mora dentro do mesmo grupo** (S-65). O rótulo
         # do grupo diz "clique e arraste para corrigir", e escolher a peça é a outra metade
@@ -357,7 +376,14 @@ class PainelDeResultado(QWidget):
         # tabuleiro (240 px) **mais** a coluna, e é o que o divisor da janela vai respeitar.
         self.paleta = PaletaDePecas(grupo)
         self.paleta.pincel.connect(self.tabuleiro.definir_pincel)
+        self.paleta.pincel.connect(self._pincel_mudou)
         dentro.addWidget(self.paleta, 0, Qt.AlignmentFlag.AlignTop)
+        # **A paleta de marcas ao lado da de peças**, como na conferência da importação: a marca
+        # impressa é anotada no mesmo diagrama que se corrige, e só uma das duas tem algo na mão.
+        self.paleta_de_marcas = PaletaDeMarcas(grupo)
+        self.paleta_de_marcas.ferramenta.connect(self.tabuleiro.definir_ferramenta)
+        self.paleta_de_marcas.ferramenta.connect(self._ferramenta_mudou)
+        dentro.addWidget(self.paleta_de_marcas, 0, Qt.AlignmentFlag.AlignTop)
         # **A largura que sobra sai daqui e não fica entre os dois** (F9-C3, item 13). O canvas do
         # tabuleiro ganhou teto de largura igual à altura
         # (`ui/desenho_do_tabuleiro.largura_util_do_canvas`); sem este esticamento no fim o
@@ -401,6 +427,7 @@ class PainelDeResultado(QWidget):
         self.material.setFont(tema.fonte_atual(tipografia.AUXILIAR))
         tema.pintar(self.material, "color", tokens.TEXTO_SECUNDARIO)
         caixa.addWidget(self.material)
+        caixa.addWidget(self._linha_de_marcas())
 
         caixa.addLayout(self._linha_de_navegacao())
         caixa.addLayout(self._linha_de_fen())
@@ -423,6 +450,35 @@ class PainelDeResultado(QWidget):
         # Uma dica por painel, e não por botão: quem a mostra é o pai, porque um controle
         # desabilitado não recebe evento de ponteiro no Qt (S-32).
         self._dicas = DicaEmDesabilitado(self)
+
+    def _linha_de_marcas(self) -> QWidget:
+        """O que está marcado neste diagrama e se marcar esvazia a casa.
+
+        **Nasce escondida e só aparece com marca na mão ou marca no diagrama**: é a regra dos
+        botões de estado logo abaixo -- o que não se aplica não ocupa a altura que a 768 px falta
+        ao tabuleiro.
+        """
+        linha = QWidget(self)
+        dentro = QHBoxLayout(linha)
+        dentro.setContentsMargins(0, 0, 0, 0)
+        self.lbl_marcas = QLabel("", linha)
+        self.lbl_marcas.setWordWrap(True)
+        # O piso de um pixel de `detalhes`, pela mesma razão: texto que quebra linha não pode
+        # virar altura mínima da janela.
+        self.lbl_marcas.setMinimumHeight(1)
+        self.chk_esvaziar = QCheckBox("Marcar esvazia a casa", linha)
+        self.chk_esvaziar.setChecked(True)
+        dica_em(
+            self.chk_esvaziar,
+            "Pôr uma marca de casa tira a peça que estiver nela: o modelo costuma ler marca como peça.\n"
+            "Desligue quando a marca está mesmo sobre uma peça, como numa peça riscada.",
+        )
+        self.chk_esvaziar.toggled.connect(self.tabuleiro.definir_esvaziar)
+        dentro.addWidget(self.lbl_marcas, 1)
+        dentro.addWidget(self.chk_esvaziar, 0, Qt.AlignmentFlag.AlignTop)
+        linha.setVisible(False)
+        self.linha_de_marcas = linha
+        return linha
 
     def _barra_de_estados(self) -> BarraFluida:
         """Os três estados com ação (OCR_UI C2, C1/X5; análise §7.5).
@@ -901,6 +957,16 @@ class PainelDeResultado(QWidget):
         # A legalidade sai da própria posição rotulada, e não das colunas do CSV: o rótulo foi
         # gravado com um lado a jogar, e é com ele que a checagem tem de bater (S-17).
         diagrama.resolve_legality()
+        # A amostra já tem PNG, então já tem chave: a marca anotada antes -- aqui ou na conferência
+        # da importação -- aparece, e cada anotação nova vai direto para o disco.
+        sobre_as_marcas = ""
+        try:
+            self.anotacoes.abrir_amostra(
+                diagrama, caminho, nome=row.filename, livro=str(getattr(row, "source_pdf", "") or "")
+            )
+        except (OSError, ValueError) as exc:
+            logger.warning("Marcas de %s não lidas: %s", row.filename, exc)
+            sobre_as_marcas = f" As marcas dela não foram lidas: {exc}"
         self.modelo.load(
             [diagrama],
             [row.placement],
@@ -910,7 +976,7 @@ class PainelDeResultado(QWidget):
         )
         self._repovoar_lista()
         self.lista.setCurrentRow(0)
-        self.estado.emit(f"Editando amostra {row.filename} (Ctrl+S regrava o rótulo).")
+        self.estado.emit(f"Editando amostra {row.filename} (Ctrl+S regrava o rótulo).{sobre_as_marcas}")
         return True
 
     def _regravar_linha(self, alvo: SaveTarget, *, permitir_ilegal: bool) -> bool:
@@ -1027,6 +1093,63 @@ class PainelDeResultado(QWidget):
         if not isinstance(indice, int):
             return
         self.estado.emit(f"Casa {square_name(indice)} selecionada.")
+
+    # ------------------------------------------------------------------- marcas impressas
+
+    def _pincel_mudou(self, simbolo: object) -> None:
+        """Pegar uma peça larga a marca: só uma das duas paletas tem algo na mão."""
+        if simbolo is not None and self.paleta_de_marcas.escolhido is not None:
+            self.paleta_de_marcas.largar()
+
+    def _ferramenta_mudou(self, tipo: object) -> None:
+        """Pegar uma marca larga a peça, e a linha das marcas aparece para dizer o que há."""
+        if tipo is not None and self.paleta.escolhido is not None:
+            self.paleta.largar()
+        self._mostrar_marcas()
+
+    def _marcas_mudaram(self, marcas: mc.MarcasDoDiagrama) -> None:
+        """Uma anotação no tabuleiro: guarda no diagrama, e no disco se a amostra já existe."""
+        item = self.modelo.current
+        if item is None:
+            return
+        try:
+            self.anotacoes.mudar(item, marcas)
+        except (OSError, ValueError) as exc:
+            logger.warning("Marcas não gravadas: %s", exc)
+            self.estado.emit(f"As marcas não foram gravadas: {exc}")
+        self.recorte.definir_marcas(marcas)
+        self._mostrar_marcas()
+
+    def _mostrar_marcas(self) -> None:
+        """A frase das marcas do diagrama aberto, e se a linha dela aparece."""
+        item = self.modelo.current
+        marcas = self.anotacoes.marcas_de(item) if item is not None else mc.MarcasDoDiagrama()
+        frase = mc.descrever(marcas)
+        if not frase:
+            texto = "Nenhuma marca neste diagrama."
+        elif self.anotacoes.no_disco(item):
+            texto = f"Marcas: {frase}."
+        else:
+            texto = f"Marcas: {frase} — vão para o dataset de marcas quando o diagrama for salvo."
+        self.lbl_marcas.setText(texto)
+        com_mao = self.paleta_de_marcas.escolhido is not None
+        self.linha_de_marcas.setVisible(item is not None and (com_mao or not marcas.vazia))
+
+    def _gravar_marcas_da_amostra(self, indice: int, caminho: Path) -> str:
+        """A amostra foi gravada: as marcas do diagrama vão com ela. Devolve o fim da frase do rodapé.
+
+        **Depois da amostra, e fora do `try` dela** (S-318): a amostra está no disco, e uma falha
+        aqui é dita como falha das marcas -- dizer "falha ao salvar" faria a pessoa gravar de novo.
+        """
+        origem = self.modelo.origin
+        livro = Path(origem.document).name if origem is not None and origem.document else ""
+        try:
+            gravou = self.anotacoes.gravou_amostra(self.modelo.items[indice], caminho, livro=livro)
+        except (OSError, ValueError) as exc:
+            logger.warning("Marcas da amostra %s não gravadas: %s", caminho, exc)
+            self._marcas_que_falharam += 1
+            return f", mas as marcas não: {exc}"
+        return ", com as marcas." if gravou else ""
 
     def aplicar_fen(self) -> None:
         """`Ctrl+Enter`: lê o campo de texto e põe no tabuleiro. É a quarta origem da S-229.
@@ -1416,12 +1539,17 @@ class PainelDeResultado(QWidget):
                 return
 
         gravados = 0
+        self._marcas_que_falharam = 0
         for indice in indices:
             if self._gravar_alvo(self.modelo.save_target(indice), silencioso=True):
                 gravados += 1
         self.modelo.settled()
         self._atualizar_tudo()
-        self.estado.emit(f"Salvos {gravados} de {len(indices)} diagramas da página.")
+        falhas = self._marcas_que_falharam
+        self.estado.emit(
+            f"Salvos {gravados} de {len(indices)} diagramas da página."
+            + (f" As marcas de {falhas} não foram gravadas (ver o log)." if falhas else "")
+        )
 
     def _ja_salvos(self, indices: Sequence[int]) -> set[int]:
         """Quais destas posições já têm amostra gravada. Devolve a **posição**, não o nº do diagrama.
@@ -1509,6 +1637,7 @@ class PainelDeResultado(QWidget):
             return False
 
         self.modelo.mark_saved(alvo.index)  # deixa de ser «não gravado» (A7)
+        sobre_as_marcas = self._gravar_marcas_da_amostra(alvo.index, Path(caminho))
         self.salvou.emit(alvo.index)
         self._registrar_decisao(alvo)
         # **Fechar o item da fila vem depois da gravação, e só quando ela aconteceu** (S-22): um
@@ -1518,7 +1647,7 @@ class PainelDeResultado(QWidget):
             self.revisou.emit(int(alvo.settle_position), alvo.fen, alvo.side)
             self.modelo.settled()
         if not silencioso:
-            self.estado.emit(f"Amostra gravada: {Path(caminho).name}")
+            self.estado.emit(f"Amostra gravada: {Path(caminho).name}{sobre_as_marcas}")
         return True
 
     def _registrar_decisao(self, alvo: SaveTarget) -> None:
@@ -1586,6 +1715,7 @@ class PainelDeResultado(QWidget):
             if vazio:
                 self.tabuleiro.mostrar(board_edit.EMPTY_PLACEMENT)
                 self.tabuleiro.definir_probabilidades(None)
+                self.tabuleiro.definir_marcas(mc.MarcasDoDiagrama())
                 self.recorte.limpar()
                 self.campo_fen.setText("")
                 self.legalidade.setText(MENSAGEM_VAZIA)
@@ -1601,6 +1731,7 @@ class PainelDeResultado(QWidget):
         finally:
             self._montando = False
         self._atualizar_botoes(vazio)
+        self._mostrar_marcas()
         self.mudou.emit()
         self.posicao_mudou.emit()
 
@@ -1635,6 +1766,12 @@ class PainelDeResultado(QWidget):
             tinta=tinta,
             leituras=item.probs,
         )
+        # As marcas são do diagrama, e não do widget: trocar de diagrama troca as marcas. Só repõe
+        # quando diferem, porque `definir_marcas` larga o traço que está sendo arrastado.
+        marcas = self.anotacoes.marcas_de(item)
+        if self.tabuleiro.marcas() != marcas:
+            self.tabuleiro.definir_marcas(marcas)
+        self.recorte.definir_marcas(marcas)
         corrigidas: set[int] = set(board_edit.differing_squares(item.placement, corrigida))
         if self._mostrando_reparadas:
             # As casas reparadas usam o mesmo anel tracejado do «corrigido» (C1/X5): nos dois
@@ -1708,6 +1845,10 @@ class PainelDeResultado(QWidget):
         self.seletor.setEnabled(not vazio)
         self.seletor.setSuffix(barra_do_resultado.sufixo_de_diagramas(len(self.modelo.items)))
         self.paleta.habilitar(not vazio, motivo=MOTIVO_SEM_DIAGRAMA)
+        # Arquivo de marcas ilegível desliga só a anotação, e a dica diz por quê: a anotação é
+        # trabalho manual, e o arquivo estragado fica como está (`marcas_de_casa.ArquivoDeMarcas`).
+        erro = self.anotacoes.erro
+        self.paleta_de_marcas.habilitar(not vazio and not erro, motivo=erro or MOTIVO_SEM_DIAGRAMA)
 
         for botao, acao, pode, sem in (
             (self.btn_desfazer, "desfazer", self.historico.pode_desfazer, MOTIVO_SEM_DESFAZER),

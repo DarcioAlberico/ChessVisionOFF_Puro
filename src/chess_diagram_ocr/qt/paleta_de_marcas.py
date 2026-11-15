@@ -1,4 +1,4 @@
-"""A paleta de marcas da conferência de importação: o que o próximo gesto põe no tabuleiro.
+"""A paleta de marcas da conferência de importação e do Resultado: o que o próximo gesto põe no tabuleiro.
 
 É a irmã de `qt/paleta_de_pecas.py`, com as mesmas decisões e a mesma folha: o botão que fica aceso
 porque ferramenta é modo, o clique no aceso que larga, e o `habilitar` que larga ao apagar. Os ícones
