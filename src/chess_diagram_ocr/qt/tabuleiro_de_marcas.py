@@ -52,8 +52,26 @@ class TabuleiroDeMarcas(TabuleiroEditavel):
         self._esvaziar = True
         self._traco_de: tuple[float, float] | None = None
         self._traco_ate: tuple[float, float] | None = None
+        self._esvaziando = False
 
     # ------------------------------------------------------------------------------ estado
+
+    def esvaziando_por_marca(self) -> bool:
+        """Se a posição que acabou de mudar é a peça que uma marca tirou.
+
+        **Vale só dentro do `posicao_mudou` desse gesto**, que vem antes do `marcas_mudaram` dele.
+        É o que deixa a pilha de desfazer do Resultado guardar os dois como um passo só: a peça sai
+        e a marca entra num clique, e um `Ctrl+Z` que devolvesse a peça e deixasse a marca seria o
+        meio de um gesto que a pessoa não fez.
+        """
+        return self._esvaziando
+
+    def _esvaziar_casa(self, indice: int) -> None:
+        self._esvaziando = True
+        try:
+            self._aplicar(self.modelo.erase(indice))
+        finally:
+            self._esvaziando = False
 
     def marcas(self) -> mc.MarcasDoDiagrama:
         return self._marcas
@@ -80,7 +98,7 @@ class TabuleiroDeMarcas(TabuleiroEditavel):
             novas = novas.alternar_casa(tipo, nome)
             indice = mc.indice_da_casa(nome)
             if self._esvaziar and board_edit.piece_at(self.modelo.placement, indice):
-                self._aplicar(self.modelo.erase(indice))
+                self._esvaziar_casa(indice)
         self._mudou(novas)
 
     def ferramenta(self) -> str | None:
@@ -127,7 +145,7 @@ class TabuleiroDeMarcas(TabuleiroEditavel):
         nome = square_name(indice)
         novas = self._marcas.alternar_casa(self._ferramenta, nome)
         if self._esvaziar and nome in novas.casas and board_edit.piece_at(self.modelo.placement, indice):
-            self._aplicar(self.modelo.erase(indice))
+            self._esvaziar_casa(indice)
         self._mudou(novas)
 
     def pressionar(self, casa: int) -> None:

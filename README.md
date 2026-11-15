@@ -95,7 +95,9 @@ com a lista das marcas do diagrama. Como a imagem de um diagrama de pagina so ex
 as traz junto -- e vao para `data/marcas/anotacoes.json` com a amostra, pela imagem dela; dali
 em diante cada anotacao vai direto para o disco. A amostra aberta pela aba Dataset mostra a
 marca anotada antes, inclusive a da conferencia da importacao. O recorte mostra as marcas em
-contorno azul. Regra em `ui/marcas_do_editor.py`.
+contorno azul. **Ctrl+Z** desfaz a marca como desfaz a peca, e o clique que pos a marca e tirou a
+peca volta num passo so; depois do Salvar, desfazer tambem tira a marca do arquivo. Regra em
+`ui/marcas_do_editor.py`.
 
 ## Como a interface chegou aqui (Tkinter -> PyQt6)
 

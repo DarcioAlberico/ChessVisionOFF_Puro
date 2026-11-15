@@ -24,14 +24,28 @@ from __future__ import annotations
 
 import logging
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from chess_diagram_ocr import marcas_de_casa as mc
+from chess_diagram_ocr.ui.editor_model import DiagramState
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["MarcasDoEditor"]
+__all__ = ["EstadoComMarcas", "MarcasDoEditor"]
+
+
+@dataclass(frozen=True)
+class EstadoComMarcas:
+    """O passo da pilha de desfazer do Resultado: o estado do diagrama **e as marcas dele**.
+
+    `DiagramState` é do modelo do editor, que não conhece marca; as marcas moram aqui. A pilha
+    (`ui/historico.Historico`) só pede `==`, e o par compara as duas metades -- então pôr ou tirar
+    uma marca entra na pilha como pôr ou tirar uma peça, e o `Ctrl+Z` desfaz as duas coisas.
+    """
+
+    diagrama: DiagramState = field(default_factory=DiagramState)
+    marcas: mc.MarcasDoDiagrama = field(default_factory=mc.MarcasDoDiagrama)
 
 
 @dataclass

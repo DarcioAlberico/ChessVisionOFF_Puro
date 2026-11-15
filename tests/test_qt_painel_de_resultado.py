@@ -1420,3 +1420,51 @@ class MarcasImpressasTests(PainelTests):
         self.assertFalse(botao.isEnabled())
         self.assertIn("ilegível", botao.toolTip())
         self.assertEqual(self.arquivo.read_bytes(), b"{ estragou")
+
+    # ------------------------------------------------------------------------- desfazer
+
+    def desfazer(self) -> None:
+        self.QTest.mouseClick(self.painel.btn_desfazer, self.Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+
+    def test_desfazer_tira_a_marca_e_refazer_a_poe(self) -> None:
+        self.carregar(LEGAL)
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.assertTrue(self.painel.btn_desfazer.isEnabled(), "a marca não entrou na pilha")
+        self.desfazer()
+        self.assertTrue(self.painel.tabuleiro.marcas().vazia)
+        self.assertTrue(self.painel.recorte.marcas().vazia, "o recorte ficou com a marca desfeita")
+        self.assertIn("Nenhuma marca", self.painel.lbl_marcas.text())
+        self.painel.refazer()
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"c6": mc.X})
+
+    def test_a_marca_que_tirou_a_peca_sai_com_ela_num_passo_so(self) -> None:
+        """Um clique pôs a marca e tirou a peça: um `Ctrl+Z` desfaz o clique inteiro."""
+        self.carregar(COM_PEAO_EM_F6)
+        self.pegar(mc.ESTRELA_PRETA)
+        self.clicar_casa(F6)
+        self.desfazer()
+        self.assertEqual(self.painel.modelo.fen_at(0), COM_PEAO_EM_F6, "a peça não voltou")
+        self.assertTrue(self.painel.tabuleiro.marcas().vazia, "a peça voltou e a marca ficou")
+        self.assertFalse(self.painel.historico.pode_desfazer, "o clique virou dois passos")
+
+    def test_desfazer_depois_de_salvo_tira_a_marca_do_arquivo(self) -> None:
+        """Depois do Salvar o `anotacoes.json` diz o que está no diagrama, e o desfazer também vale lá."""
+        self.carregar(LEGAL)
+        self.painel.salvar_atual()
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.assertEqual(self.gravado(self.pngs[0]).casas, {"c6": mc.X})
+        self.desfazer()
+        self.assertTrue(self.gravado(self.pngs[0]).vazia)
+
+    def test_a_pilha_das_marcas_e_por_diagrama(self) -> None:
+        """Como a das peças (S-229): andar zera a pilha, e voltar não desfaz a marca do vizinho."""
+        self.carregar(LEGAL, LEGAL)
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.painel.andar(1)
+        self.assertFalse(self.painel.btn_desfazer.isEnabled())
+        self.painel.andar(-1)
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"c6": mc.X})

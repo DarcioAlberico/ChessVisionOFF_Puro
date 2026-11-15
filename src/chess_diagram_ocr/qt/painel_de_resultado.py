@@ -97,10 +97,10 @@ from chess_diagram_ocr.ui import (
     tokens,
 )
 from chess_diagram_ocr.ui import recorte_do_diagrama as regra_do_recorte
-from chess_diagram_ocr.ui.editor_model import DiagramEditorModel, DiagramState, EditorBinding, SaveKind, SaveTarget
+from chess_diagram_ocr.ui.editor_model import DiagramEditorModel, EditorBinding, SaveKind, SaveTarget
 from chess_diagram_ocr.ui.historico import Historico
 from chess_diagram_ocr.ui.legality import ILLEGAL_SAVE_TITLE, explain_position, illegal_save_question
-from chess_diagram_ocr.ui.marcas_do_editor import MarcasDoEditor
+from chess_diagram_ocr.ui.marcas_do_editor import EstadoComMarcas, MarcasDoEditor
 from chess_diagram_ocr.ui.page_results import (
     PageOcrParams,
     PageResults,
@@ -262,10 +262,11 @@ class PainelDeResultado(QWidget):
         self._marcas_que_falharam = 0
         """Quantas amostras do «Salvar todos» entraram sem as marcas, para a frase final dizer."""
         self.modelo = DiagramEditorModel()
-        self.historico: Historico[DiagramState] = Historico(DiagramState())
-        """A pilha de desfazer, **por diagrama, com o lado e a procedência** (S-229; OCR_UI C2, A7;
-        S-888): cada estado é um `DiagramState`, então trocar a vez entra na pilha, e `Ctrl+Z`
-        depois da segunda opinião ou do livro devolve a leitura **e** a rota de rótulo dela."""
+        self.historico: Historico[EstadoComMarcas] = Historico(EstadoComMarcas())
+        """A pilha de desfazer, **por diagrama, com o lado, a procedência e as marcas** (S-229;
+        OCR_UI C2, A7; S-888): cada estado é um `DiagramState` com as marcas impressas ao lado, então
+        trocar a vez entra na pilha, `Ctrl+Z` depois da segunda opinião ou do livro devolve a
+        leitura **e** a rota de rótulo dela, e a marca errada sai com o mesmo `Ctrl+Z`."""
         self._mostrando_reparadas = False
         """Se as casas que o decodificador trocou estão pintadas no tabuleiro (C1/X5)."""
         self._edicao = 0
@@ -1071,19 +1072,27 @@ class PainelDeResultado(QWidget):
         self.selecionou.emit(linha)
         self._atualizar_tudo()
 
-    def _estado_de(self, indice: int | None = None) -> DiagramState:
-        """O que entra na pilha: colocação, lado e procedência do diagrama (A7, S-888)."""
-        return self.modelo.state_at(indice)
+    def _estado_de(self, indice: int | None = None) -> EstadoComMarcas:
+        """O que entra na pilha: colocação, lado, procedência (A7, S-888) e marcas do diagrama."""
+        idx = self.modelo.clamped_index() if indice is None else indice
+        item = self.modelo.items[idx] if 0 <= idx < len(self.modelo.items) else None
+        marcas = self.anotacoes.marcas_de(item) if item is not None else mc.MarcasDoDiagrama()
+        return EstadoComMarcas(self.modelo.state_at(idx), marcas)
 
     # ---------------------------------------------------------------------------- edição
 
     def _tabuleiro_mudou(self, placement: str) -> None:
-        """Toda edição no tabuleiro guarda no editor e entra na pilha."""
+        """Toda edição no tabuleiro guarda no editor e entra na pilha.
+
+        **Menos a peça que uma marca tirou**: ela entra junto com a marca, em `_marcas_mudaram`,
+        que vem logo depois -- um clique, um passo do `Ctrl+Z`.
+        """
         linha = self.modelo.clamped_index()
         if not self.modelo.items:
             return
         self.modelo.apply_placement(placement, linha)
-        self.historico.registrar(self._estado_de(linha))
+        if not self.tabuleiro.esvaziando_por_marca():
+            self.historico.registrar(self._estado_de(linha))
         # O contador que decide o `Ctrl+Z` quando o foco não está em desfazível nenhum (S-243).
         self._edicao += 1
         self._atualizar_tudo()
@@ -1108,17 +1117,26 @@ class PainelDeResultado(QWidget):
         self._mostrar_marcas()
 
     def _marcas_mudaram(self, marcas: mc.MarcasDoDiagrama) -> None:
-        """Uma anotação no tabuleiro: guarda no diagrama, e no disco se a amostra já existe."""
+        """Uma anotação no tabuleiro: guarda no diagrama, no disco se a amostra já existe, e na pilha."""
         item = self.modelo.current
         if item is None:
+            return
+        self._guardar_marcas(item, marcas)
+        self.historico.registrar(self._estado_de())
+        self._edicao += 1
+        self.recorte.definir_marcas(marcas)
+        self._mostrar_marcas()
+        self._atualizar_botoes(False)
+
+    def _guardar_marcas(self, item: RecognizedDiagram, marcas: mc.MarcasDoDiagrama) -> None:
+        """As marcas do diagrama, no disco se a amostra já existe. A falha é dita, e a marca fica."""
+        if marcas == self.anotacoes.marcas_de(item):
             return
         try:
             self.anotacoes.mudar(item, marcas)
         except (OSError, ValueError) as exc:
             logger.warning("Marcas não gravadas: %s", exc)
             self.estado.emit(f"As marcas não foram gravadas: {exc}")
-        self.recorte.definir_marcas(marcas)
-        self._mostrar_marcas()
 
     def _mostrar_marcas(self) -> None:
         """A frase das marcas do diagrama aberto, e se a linha dela aparece."""
@@ -1285,12 +1303,19 @@ class PainelDeResultado(QWidget):
         """`Ctrl+Y`: repõe o que o desfazer tirou."""
         self._voltar(self.historico.refazer(), MOTIVO_SEM_REFAZER)
 
-    def _voltar(self, estado: DiagramState | None, motivo: str) -> None:
-        """Repõe um estado da pilha inteiro -- posição, vez e procedência (S-888)."""
+    def _voltar(self, estado: EstadoComMarcas | None, motivo: str) -> None:
+        """Repõe um estado da pilha inteiro -- posição, vez, procedência (S-888) e marcas.
+
+        A marca desfeita depois do Salvar sai do disco também: o `anotacoes.json` diz o que está
+        no diagrama agora, como a anotação feita depois do Salvar já dizia.
+        """
         if estado is None:
             self.estado.emit(motivo)
             return
-        self.modelo.restore(estado, self.modelo.clamped_index())
+        self.modelo.restore(estado.diagrama, self.modelo.clamped_index())
+        item = self.modelo.current
+        if item is not None:
+            self._guardar_marcas(item, estado.marcas)
         self._atualizar_tudo()
 
     def limpar_tabuleiro(self) -> None:
