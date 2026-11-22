@@ -198,11 +198,30 @@ def classificador_configurado() -> ClassificadorDeGlifo:
     carregava o `.pt` fixo -- quem pôs os pesos noutra pasta lia a folha pela camada com `auto`, e com
     `glifo` recebia um erro que mandava configurar o que já estava configurado.
     """
-    from ..settings import load_settings
+    import os
+
+    from ..settings import ENV_OCR_GLYPH_MODEL, load_settings
     from .modelo import CAMINHO_PADRAO_META
 
     pesos = load_settings().ocr.glyph_model.strip()
-    return carregar_classificador(CAMINHO_PADRAO_META, Path(pesos) if pesos else None)
+    try:
+        return carregar_classificador(CAMINHO_PADRAO_META, Path(pesos) if pesos else None)
+    except ModeloInvalido as exc:
+        if not pesos:
+            raise
+        # Diz de onde veio o caminho. Em 2026-11-22 a mensagem só nomeava o `piece_classifier.pt`, e
+        # nada nela levava ao campo das Configurações onde ele tinha sido escolhido.
+        if os.environ.get(ENV_OCR_GLYPH_MODEL, "").strip():
+            origem = (
+                f"O caminho vem da variável {ENV_OCR_GLYPH_MODEL}, no ambiente desta sessão; ela vale "
+                "por cima do arquivo de configurações."
+            )
+        else:
+            origem = (
+                "O caminho vem de Ferramentas ▸ Configurações ▸ OCR ▸ Modelo de glifos "
+                "(`ocr.glyph_model` em data/settings.json). Vazio, o programa usa o de fábrica."
+            )
+        raise ModeloInvalido(f"{exc}\n\n{origem}") from exc
 
 
 __all__ = ["NOME", "Caixa", "GlyphRecognizer", "ModeloInvalido", "build_glyph_recognizer", "classificador_configurado"]

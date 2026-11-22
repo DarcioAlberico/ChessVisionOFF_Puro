@@ -301,6 +301,53 @@ class CargaTests(unittest.TestCase):
             self.assertLessEqual(margem, 1.0)
 
 
+class MotivoDaRecusaTests(unittest.TestCase):
+    """A recusa da carga, perguntada sem carregar: é o que a janela de configurações faz ao Salvar.
+
+    Em 2026-11-22 o campo «Modelo de glifos» apontava o classificador de **peças** do diagrama. A
+    janela gravou sem dizer nada, e o erro só apareceu na primeira folha lida, sem dizer de onde o
+    caminho vinha. Os pesos aqui são bytes quaisquer: a pergunta é pelo hash, e o `torch` não entra.
+    """
+
+    def setUp(self) -> None:
+        self._dir = TemporaryDirectory()
+        self.raiz = Path(self._dir.name)
+        self.addCleanup(self._dir.cleanup)
+        self.pesos = self.raiz / "char_classifier.pt"
+        self.pesos.write_bytes(b"pesos da rodada que o metadado descreve")
+        self.meta = self.raiz / "char_meta.json"
+        self.meta.write_text(json.dumps(_meta_de({0: "a", 1: "b"}, self.pesos)), encoding="utf-8")
+
+    def test_o_par_da_mesma_rodada_nao_tem_motivo_e_nao_monta_rede(self) -> None:
+        from unittest import mock
+
+        with mock.patch.object(mod, "_construir_rede", side_effect=AssertionError("montou a rede")):
+            self.assertEqual("", mod.motivo_da_recusa(self.pesos, self.meta))
+
+    def test_o_pt_de_outro_modelo_e_recusado_com_os_dois_nomes_e_o_hash(self) -> None:
+        pecas = self.raiz / "piece_classifier.pt"
+        pecas.write_bytes(b"pesos do classificador de pecas do diagrama")
+        motivo = mod.motivo_da_recusa(pecas, self.meta)
+        self.assertIn("piece_classifier.pt", motivo)
+        self.assertIn("char_meta.json", motivo)
+        self.assertIn(mod.impressao_do_arquivo(pecas)[:16], motivo)
+
+    def test_arquivo_que_falta_e_pasta_sao_recusados(self) -> None:
+        self.assertIn("nao_existe.pt", mod.motivo_da_recusa(self.raiz / "nao_existe.pt", self.meta))
+        self.assertIn(str(self.raiz), mod.motivo_da_recusa(self.raiz, self.meta))
+
+    def test_metadado_que_nao_le_e_o_motivo(self) -> None:
+        self.meta.write_text("{", encoding="utf-8")
+        self.assertIn("char_meta.json", mod.motivo_da_recusa(self.pesos, self.meta))
+
+    def test_sem_metadado_explicito_vale_o_padrao_lido_na_hora(self) -> None:
+        """A janela não passa o metadado; trocá-lo no módulo tem de bastar, como na carga."""
+        from unittest import mock
+
+        with mock.patch.object(mod, "CAMINHO_PADRAO_META", self.meta):
+            self.assertEqual("", mod.motivo_da_recusa(self.pesos))
+
+
 class PastasDoMetadadoTests(unittest.TestCase):
     def test_o_mapa_de_pastas_cobre_toda_classe(self) -> None:
         if not META_REAL.exists():  # pragma: no cover - checkout sem o metadado

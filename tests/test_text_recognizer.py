@@ -386,5 +386,81 @@ class GlifoConfiguradoNaPaginaTests(unittest.TestCase):
         self.assertEqual({"glifo"}, self._procedencias("glifo"))
 
 
+class OrigemDosPesosNaRecusaTests(unittest.TestCase):
+    """A recusa da leitura diz **de onde** veio o caminho dos pesos (2026-11-22).
+
+    A folha parou com "piece_classifier.pt não é o modelo descrito por char_meta.json", e nada na
+    mensagem dizia que o nome vinha do campo «Modelo de glifos» das Configurações. Quem lê a
+    mensagem procura um retreino que não aconteceu.
+    """
+
+    def setUp(self) -> None:
+        import os
+        from unittest import mock
+
+        from chess_diagram_ocr.settings import ENV_OCR_GLYPH_MODEL
+
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.addCleanup(mod.limpar_cache)
+        mod.limpar_cache()
+        raiz = Path(self._dir.name)
+        certo = raiz / "char_classifier.pt"
+        certo.write_bytes(b"pesos de caractere")
+        meta = raiz / "char_meta.json"
+        meta.write_text(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "idx_to_char": {"0": "a", "1": "b"},
+                    "num_classes": 2,
+                    "temperatura": 2.0,
+                    "modelo_sha256": mod.impressao_do_arquivo(certo),
+                    "classes_sha256": mod.impressao_das_classes({0: "a", 1: "b"}),
+                    "treinado_em": "2026-01-01T00:00:00",
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.pecas = raiz / "piece_classifier.pt"
+        self.pecas.write_bytes(b"pesos do classificador de pecas")
+        self.env = ENV_OCR_GLYPH_MODEL
+        sem_variavel = {chave: valor for chave, valor in os.environ.items() if chave != ENV_OCR_GLYPH_MODEL}
+        for alvo in (
+            mock.patch.object(mod, "CAMINHO_PADRAO_META", meta),
+            mock.patch.dict("os.environ", sem_variavel, clear=True),
+        ):
+            alvo.start()
+            self.addCleanup(alvo.stop)
+
+    def _mensagem(self) -> str:
+        from chess_diagram_ocr.text.recognizer import classificador_configurado
+
+        with self.assertRaises(mod.ModeloInvalido) as capturado:
+            classificador_configurado()
+        return str(capturado.exception)
+
+    def test_o_caminho_do_arquivo_de_configuracao_aponta_o_campo_da_janela(self) -> None:
+        from unittest import mock
+
+        from chess_diagram_ocr import settings as preferencias
+
+        configuracao = preferencias.Settings(ocr=OcrSettings(glyph_model=str(self.pecas)))
+        with mock.patch.object(preferencias, "load_settings", return_value=configuracao):
+            mensagem = self._mensagem()
+        self.assertIn("não é o modelo descrito", mensagem)
+        self.assertIn("Modelo de glifos", mensagem)
+        self.assertIn("ocr.glyph_model", mensagem)
+        self.assertNotIn(self.env, mensagem)
+
+    def test_o_caminho_do_ambiente_aponta_a_variavel(self) -> None:
+        import os
+
+        os.environ[self.env] = str(self.pecas)
+        mensagem = self._mensagem()
+        self.assertIn("não é o modelo descrito", mensagem)
+        self.assertIn(self.env, mensagem)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

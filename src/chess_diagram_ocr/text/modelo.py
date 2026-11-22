@@ -466,6 +466,34 @@ def _escolher_device(pedido: str | None) -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def motivo_da_recusa(pesos: Path, meta: Path | None = None) -> str:
+    """Por que `pesos` não serve ao metadado, em pt-BR. Vazio quando serve.
+
+    São as recusas de `carregar_classificador` que não precisam da rede: o metadado que não lê, o
+    arquivo que falta e o hash de outra rodada. Não importa o `torch` nem lê os pesos para a rede, e
+    por isso cabe na janela de configurações, que pergunta ao Salvar. Em 2026-11-22 o campo «Modelo
+    de glifos» apontava o classificador de peças do diagrama, e só a primeira folha lida acusou.
+    `meta=None` é o `CAMINHO_PADRAO_META` lido na hora, como na carga.
+    """
+    meta = Path(meta) if meta is not None else CAMINHO_PADRAO_META
+    pesos = Path(pesos)
+    try:
+        esperado = ler_metadado(meta).modelo_sha256
+    except ModeloInvalido as exc:
+        return str(exc)
+    if not pesos.is_file():
+        return f"Não há arquivo em {pesos}."
+    encontrado = impressao_do_arquivo(pesos)
+    if encontrado == esperado:
+        return ""
+    return (
+        f"{pesos.name} não é o modelo descrito por {meta.name} (o hash do arquivo começa por "
+        f"{encontrado[:16] or '(ilegível)'}, e o metadado espera um que começa por {esperado[:16]}). "
+        "Os dois precisam vir da mesma rodada de treino, e o classificador de peças do diagrama "
+        "também é um arquivo .pt."
+    )
+
+
 def carregar_classificador(
     meta: Path = CAMINHO_PADRAO_META,
     pesos: Path | None = None,
@@ -572,6 +600,7 @@ __all__ = [
     "impressao_do_arquivo",
     "ler_metadado",
     "limpar_cache",
+    "motivo_da_recusa",
     "pastas_do_metadado",
     "preparar_recortes",
 ]
