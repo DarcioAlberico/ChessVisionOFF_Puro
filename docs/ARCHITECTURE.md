@@ -350,9 +350,10 @@ saíram com ela.
 
 Até 2026-08-31 a interface foi Tkinter + `ttk` + `ttkbootstrap`, e a recomendação escrita aqui era
 ficar no Tk, com a saída amarrada a dois gatilhos mensuráveis e não a gosto (S-53): a Fase 8 exigir
-sobreposição editável sobre a página renderizada, ou o `labels.csv` passar de 10 mil linhas. Hoje
-o `labels.csv` tem **5.321** linhas -- nenhum dos dois disparou (medido em 2026-09-01; o número
-é conferido por `tests/test_docs.py`, S-135).
+sobreposição editável sobre a página renderizada, ou o `labels.csv` passar de 10 mil linhas. Em
+2026-09-01 ele tinha 5.321 linhas, e nenhum dos dois tinha disparado. Hoje
+o `labels.csv` tem **23.421** linhas (medido em 2026-11-22; o número é conferido por
+`tests/test_docs.py`, S-135): o segundo gatilho disparou depois da troca de toolkit, não antes.
 
 **O que disparou foi outra coisa: a fronteira da S-31 pôde ser testada.** O pacote `qt/` nasceu
 como versão de teste (S-500), uma segunda janela sobre o mesmo `service.py`, para responder com
@@ -556,7 +557,7 @@ duplicado e uma linha para um arquivo que este repositório nunca teve.
 |---|---|---|
 | `data/labels.csv` | rótulos: imagem, FEN, lado a jogar, origem, split, e a confirmação de ilegalidade deliberada (`illegal_ok`) | sim |
 | `data/splits.csv` | partição treino/validação/teste, estável sob crescimento, atribuída às amostras novas pelo próprio treino (S-56) | sim |
-| `data/samples/` | os PNGs 800×800 dos tabuleiros | não (17,1 GB) |
+| `data/samples/` | os PNGs 800×800 dos tabuleiros | não (19,7 GB) |
 | `data/field_set.jsonl` | as páginas reais anotadas à mão: a régua de campo (S-41, S-77, S-95) | **sim** |
 | `data/quarantine.csv` | as linhas que o `cvoff-audit --fix` tirou do `labels.csv`, com o motivo | não — `.gitignore:28` |
 | `data/settings.json` | preferências do usuário, incluindo o endpoint remoto | não |
@@ -604,7 +605,7 @@ cvoff-gallery --import-human    # o caminho de volta; o que é da pessoa vence o
 ```
 
 Toda escrita de arquivo de trabalho passa por `atomic_io`: grava num temporário e troca. O
-`labels.csv` é 5.321 rótulos de trabalho humano acumulado, e a interface o regrava inteiro a
+`labels.csv` é 23.421 rótulos de trabalho humano acumulado, e a interface o regrava inteiro a
 cada correção. Desde a S-57 o `.pt` também passa por ali — era o maior dos arquivos, o mais
 demorado de escrever, e o único cuja escrita acontece numa thread de fundo enquanto outra
 pode estar lendo o mesmo caminho.
