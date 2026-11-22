@@ -20,6 +20,8 @@ O que sobra deste lado, então, é o que o Qt **não** faz sozinho:
    padrão dele arredonda, e o que a janela quer é a densidade real. Ver `PoliticaDeEscala`.
 3. *A borda de exceção* (S-800). Em PyQt6 a exceção que escapa de um slot é `qFatal`, e o
    processo some sem uma linha de log. Ver `instalar_borda`.
+4. *A base de fontes.* A do DirectWrite, padrão desde o Qt 6.8, punha duas pausas de ~17 s na
+   abertura. Ver `base_de_fontes`.
 
 **O gerador do `.ico` continua sendo o de `ui/plataforma.py`**, e é de propósito: ele compõe o
 cavalo sobre a esteira com o Pillow, não toca `tkinter` numa linha, e é o arquivo em disco que o
@@ -52,10 +54,12 @@ __all__ = [
     "ENV_ALTO_CONTRASTE",
     "FRASE_DA_BORDA",
     "ID_NA_BARRA_DE_TAREFAS",
+    "PLATAFORMA_COM_FONTES_PELO_GDI",
     "Borda",
     "Preparo",
     "alto_contraste_ativo",
     "aplicar_icone",
+    "base_de_fontes",
     "identificar_na_barra_de_tarefas",
     "instalar_borda",
     "monitores",
@@ -110,6 +114,48 @@ def politica_de_escala() -> None:
     diagnosticar um problema de escala sem editar código.
     """
     os.environ.setdefault("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough")
+
+
+PLATAFORMA_COM_FONTES_PELO_GDI = "windows:fontengine=gdi"
+"""O `QT_QPA_PLATFORM` que pede a lista de fontes ao GDI, e não ao DirectWrite.
+
+`fontengine=gdi` e não `nodirectwrite`: o primeiro troca só a **lista**, e o Qt continua
+desenhando pelo DirectWrite onde desenhava -- Segoe UI e Consolas saem com os mesmos pixels, e o
+emoji continua em cor. O `nodirectwrite` tira o DirectWrite também do desenho, e o emoji sai em
+preto e branco. Opção que o Qt não conhece não dá aviso nenhum: ele volta ao DirectWrite calado."""
+
+
+def base_de_fontes() -> str | None:
+    """No Windows, a lista de fontes pela base do GDI. **Chame antes da `QApplication`.**
+
+    **A abertura parava duas vezes por ~17 s, e não era o programa.** Desde o Qt 6.8 a base de
+    fontes do Windows é a do DirectWrite, que lê os arquivos de fonte para montar a lista. Com as
+    844 fontes desta máquina, medido em 2026-11-15 com o Qt 6.11 e o arquivo já em memória: a
+    primeira `QFontDatabase.families()` (`tema.fonte_base`) levava de 0,3 a 7,8 s, contra 0,005 s
+    pelo GDI, e a `QScrollArea.setWidget` do painel de Texto, de 1,3 a 2,7 s, contra 0,8 a 1,1 s.
+    Logo depois de ligar a máquina, com os arquivos ainda no disco, as duas pausas somavam 33 s.
+
+    **O que muda na tela é pouco, e foi conferido pixel a pixel.** Segoe UI e Consolas saem iguais,
+    e o tema acha as mesmas famílias (Segoe UI 9, Consolas, Georgia). A diferença está no
+    substituto do glifo que falta: a figura de xadrez (♔) dentro de um texto em Georgia sai em
+    preto e branco, da Segoe UI Symbol, e não mais da Segoe UI Emoji, em cinza. A lista também
+    nomeia de outro jeito as famílias com peso no nome ("Dosis Light", "Segoe UI Variable Text
+    Semiligh"), e nenhuma delas é pedida pelo nome aqui.
+
+    Devolve o valor que pôs, ou `None` quando não mexeu: fora do Windows, ou com
+    `QT_QPA_PLATFORM` já posta -- como em `politica_de_escala`, quem roda manda, e é o que deixa a
+    suíte em `offscreen` e permite voltar ao DirectWrite com `QT_QPA_PLATFORM=windows` sem editar
+    código.
+    """
+    if sys.platform != "win32":
+        return None
+    posta = os.environ.get("QT_QPA_PLATFORM")
+    if posta:
+        logger.info("Base de fontes: a de QT_QPA_PLATFORM=%s, posta por quem roda.", posta)
+        return None
+    os.environ["QT_QPA_PLATFORM"] = PLATAFORMA_COM_FONTES_PELO_GDI
+    logger.info("Base de fontes: GDI (QT_QPA_PLATFORM=%s).", PLATAFORMA_COM_FONTES_PELO_GDI)
+    return PLATAFORMA_COM_FONTES_PELO_GDI
 
 
 FRASE_DA_BORDA = "Erro inesperado: o programa segue, e o detalhe foi para o arquivo de log."
