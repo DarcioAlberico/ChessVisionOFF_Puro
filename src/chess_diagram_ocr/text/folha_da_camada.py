@@ -22,7 +22,7 @@ fim dela, e uma página guardada de documento fechado levanta no primeiro `rect`
 compartilhado, então quem o recebe não o altera -- todos os leitores de hoje só o percorrem.
 
 **Sem identidade no disco, sem memória entre leituras** (`camada.identidade_do_documento`): o documento aberto de
-`bytes` não tem nome, e uma chave sem ele devolveria a extração de outro livro. Dentro da leitura a
+`bytes` não tem arquivo atrás do nome, e uma chave sem ele devolveria a extração de outro livro. Dentro da leitura a
 memória vale do mesmo jeito.
 """
 

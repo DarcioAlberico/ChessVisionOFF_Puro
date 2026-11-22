@@ -146,5 +146,74 @@ class MemoriaPorLivroTests(unittest.TestCase):
         )
 
 
+def _pdf_em_bytes(titulo: str, *, fonte: str = "helv") -> bytes:
+    import fitz
+
+    with fitz.open() as rascunho:
+        for _ in range(6):  # a amostra de `documento_registra` pula a primeira folha
+            rascunho.new_page().insert_text((50, 100), f"O livro {titulo}.", fontsize=11, fontname=fonte)
+        return rascunho.tobytes()
+
+
+class IdentidadeDoDocumentoTests(unittest.TestCase):
+    """O documento aberto da memória não tem identidade no disco, nem quando o nome dele existe ali.
+
+    Em 2026-11-22: `fitz.open("pdf", dados)` -- a forma que `djvu_io` usa para todo livro DjVu -- toma
+    o `"pdf"` por **nome de arquivo**, e `doc.name` sai `'pdf'`, não vazio. No checkout principal, que
+    tem a pasta `PDF/`, o `stat` achava a pasta (o Windows não separa caixa), e todo livro de bytes
+    ganhava a chave `('pdf', mtime de PDF/)`: o livro B lia com o perfil e as respostas do livro A.
+    Aqui a pasta é criada no diretório corrente, para o teste reprovar em qualquer máquina.
+    """
+
+    def setUp(self) -> None:
+        import os
+        import tempfile
+
+        camada.esquecer_documentos()
+        self.addCleanup(camada.esquecer_documentos)
+        pasta = tempfile.mkdtemp(prefix="cvoff-identidade-")
+        os.mkdir(os.path.join(pasta, "pdf"))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(pasta)
+        self.pasta = pasta
+
+    def test_aberto_de_bytes_nao_tem_identidade_com_uma_pasta_pdf_ao_lado(self) -> None:
+        import fitz
+
+        for rotulo, abrir in (
+            ("posicional, como no djvu_io", lambda: fitz.open("pdf", _pdf_em_bytes("A"))),
+            ("stream=", lambda: fitz.open(stream=_pdf_em_bytes("A"), filetype="pdf")),
+        ):
+            with self.subTest(rotulo), abrir() as documento:
+                self.assertIsNone(camada.identidade_do_documento(documento))
+
+    def test_nome_que_e_pasta_nao_e_identidade(self) -> None:
+        """A segunda trava, para documento que não diz se veio da memória: o nome tem de ser arquivo."""
+        import os
+
+        self.assertIsNone(camada.identidade_do_documento(_Documento([], name=os.path.join(self.pasta, "pdf"))))
+
+    def test_o_pdf_do_disco_continua_com_identidade(self) -> None:
+        import os
+
+        import fitz
+
+        caminho = os.path.join(self.pasta, "livro.pdf")
+        with open(caminho, "wb") as arquivo:
+            arquivo.write(_pdf_em_bytes("A"))
+        with fitz.open(caminho) as documento:
+            self.assertEqual(camada.identidade_do_documento(documento), (caminho, os.stat(caminho).st_mtime))
+
+    def test_dois_livros_de_bytes_nao_dividem_a_resposta_de_estilo(self) -> None:
+        """O efeito na leitura: a memória da S-313 dava ao segundo livro a resposta do primeiro."""
+        import fitz
+
+        respostas = []
+        for titulo, fonte in (("A", "tiit"), ("B", "tiro")):  # Times-Italic e Times-Roman
+            with fitz.open("pdf", _pdf_em_bytes(titulo, fonte=fonte)) as documento:
+                respostas.append(camada.documento_registra(documento, _e_italico, marca="italico"))
+        self.assertEqual(respostas, [True, False])
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
