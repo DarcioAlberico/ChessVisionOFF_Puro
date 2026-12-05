@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from chess_diagram_ocr.text.pdf_pesquisavel import (
+    ANEXO_DOS_DIAGRAMAS,
     FIGURINA_PARA_LETRA,
     PISO_DA_CAMADA,
     contar_losangos,
@@ -406,6 +407,78 @@ class CadernoNaCamadaTests(unittest.TestCase):
                 [], Path(raiz) / "s.pdf", origem=origem, corrigidas={0: self.corrigida(origem, 0, "1.♘f3")}, seco=True
             )
         self.assertEqual((relatorio.figurinas, relatorio.fora_da_fonte), (1, 0))
+
+
+class DiagramasAnotadosTests(unittest.TestCase):
+    """As caixas dos diagramas lidos vão num anexo do PDF, para quem usa o livro depois."""
+
+    @staticmethod
+    def com_diagrama(numero: int, caixas):
+        from chess_diagram_ocr.text.pagina import BlocoDeDiagrama, Coluna, PaginaLida
+
+        blocos = tuple(BlocoDeDiagrama(indice=i, bbox=c, confianca=0.9) for i, c in enumerate(caixas))
+        return PaginaLida(documento="", pagina=numero, largura=300.0, altura=200.0,
+                          colunas=(Coluna(indice=0, blocos=blocos, bbox=(10.0, 20.0, 290.0, 180.0)),))
+
+    @staticmethod
+    def anexo(caminho: Path) -> dict:
+        import json
+
+        import fitz
+
+        doc = fitz.open(caminho)
+        try:
+            return json.loads(doc.embfile_get(ANEXO_DOS_DIAGRAMAS))
+        finally:
+            doc.close()
+
+    def test_as_caixas_entram_no_anexo_e_a_folha_sem_diagrama_tambem(self) -> None:
+        with TemporaryDirectory() as raiz:
+            origem = livro(Path(raiz) / "livro.pdf", folhas=3)
+            destino = Path(raiz) / "s.pdf"
+            relatorio = escrever_camada(
+                [self.com_diagrama(0, [(10.0, 20.0, 100.0, 110.0)]), pagina_lida(("texto", 0.9, (20.0, 30.0, 200.0, 45.0)), numero=2)],
+                destino, origem=origem,
+            )
+            dados = self.anexo(destino)
+        self.assertEqual(1, relatorio.diagramas)
+        self.assertEqual(("pt", ["0", "2"]), (dados["unidade"], sorted(dados["paginas"])))
+        self.assertEqual([10.0, 20.0, 100.0, 110.0], dados["paginas"]["0"][0]["bbox"])
+        self.assertEqual([], dados["paginas"]["2"], "folha lida sem diagrama: o detector olhou e não achou")
+
+    def test_o_anexo_nao_muda_um_pixel(self) -> None:
+        import fitz
+
+        with TemporaryDirectory() as raiz:
+            origem = livro(Path(raiz) / "livro.pdf", texto="impresso")
+            destino = Path(raiz) / "s.pdf"
+            escrever_camada([self.com_diagrama(0, [(10.0, 20.0, 100.0, 110.0)])], destino, origem=origem)
+            antes, depois = fitz.open(origem), fitz.open(destino)
+            try:
+                self.assertEqual(antes[0].get_pixmap(dpi=72).tobytes("png"), depois[0].get_pixmap(dpi=72).tobytes("png"))
+                self.assertEqual(["impresso"], depois[0].get_text().split())
+            finally:
+                antes.close()
+                depois.close()
+
+    def test_a_segunda_rodada_troca_as_folhas_relidas_e_mantem_as_outras(self) -> None:
+        with TemporaryDirectory() as raiz:
+            origem = livro(Path(raiz) / "livro.pdf", folhas=2)
+            primeira, segunda = Path(raiz) / "uma.pdf", Path(raiz) / "duas.pdf"
+            escrever_camada([self.com_diagrama(0, [(1.0, 1.0, 50.0, 50.0)]), self.com_diagrama(1, [(2.0, 2.0, 60.0, 60.0)])],
+                            primeira, origem=origem)
+            escrever_camada([self.com_diagrama(1, [])], segunda, origem=primeira)
+            dados = self.anexo(segunda)
+        self.assertEqual([1.0, 1.0, 50.0, 50.0], dados["paginas"]["0"][0]["bbox"])
+        self.assertEqual([], dados["paginas"]["1"])
+
+    def test_o_seco_nao_grava_e_conta(self) -> None:
+        with TemporaryDirectory() as raiz:
+            origem = livro(Path(raiz) / "livro.pdf")
+            destino = Path(raiz) / "s.pdf"
+            relatorio = escrever_camada([self.com_diagrama(0, [(1.0, 1.0, 50.0, 50.0)])], destino, origem=origem, seco=True)
+            self.assertFalse(destino.exists())
+        self.assertEqual(1, relatorio.diagramas)
 
 
 if __name__ == "__main__":  # pragma: no cover
