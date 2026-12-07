@@ -55,7 +55,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import cv2
 import numpy as np
@@ -145,7 +145,7 @@ def _pesos_configurados() -> Path | None:
     return Path(pesos) if pesos else None
 
 
-def impressao_do_leitor() -> dict[str, Any] | None:
+def impressao_do_leitor() -> dict[str, str] | None:
     """Os pesos de glifo que a leitura da régua usaria, para o relatório de campo; `None` sem eles.
 
     O hash dos pesos já é conferido contra o `char_meta.json` versionado, então o que o relatório
@@ -168,7 +168,9 @@ def _leitor_padrao() -> LeitorDeGlifos | None:
     """
     try:
         return carregar_classificador(CAMINHO_PADRAO_META, _pesos_configurados())
-    except Exception as exc:  # noqa: BLE001 - modelo ausente, de outro treino ou sem torch: cala
+    # `ModeloInvalido` (pesos ausentes, de outro treino ou com hash errado) é `RuntimeError`, e o
+    # hash é conferido antes do `torch.load`; `ImportError` é o ambiente sem `torch`.
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
         logger.info("Coordenadas da imagem desligadas: classificador de glifos indisponível (%s).", exc)
         return None
 
@@ -417,6 +419,8 @@ def coordenadas_da_imagem(
     """
     import fitz
 
+    from .pdf_text import ERROS_DO_PDF
+
     x0, y0, x1, y1 = bbox
     lado = max(x1 - x0, y1 - y0)
     if lado <= 0:
@@ -426,7 +430,7 @@ def coordenadas_da_imagem(
         return None
     try:
         pix = page.get_pixmap(clip=regiao, dpi=max(36, int(round(72.0 * LADO_ALVO_PX / lado))), alpha=False)
-    except Exception as exc:  # noqa: BLE001 - recurso quebrado na página não derruba a leitura
+    except ERROS_DO_PDF as exc:  # recurso quebrado na página não derruba a leitura
         logger.warning("Coordenadas da imagem: falha ao renderizar %s: %s", tuple(regiao), exc)
         return None
     if pix.width < 16 or pix.height < 16:
