@@ -295,6 +295,15 @@ as lê, e a `CoordinateRule` de `orientation.py` gira o mapeamento sem girar a i
 (`black_point_of_view`), com teste em `tests/test_orientation.py`. Onde a camada de texto não tem as
 coordenadas, nada mudou: o prior estrutural continua sendo o único sinal.*
 
+✅ *E onde a régua é **pixel da imagem**, em 2026-12-07 (`coordenadas_na_imagem.py`). O caso apareceu
+medido no Hansen (`PDF Digitais/`): 984 dos 4.793 diagramas dos 13 livros estão do lado das pretas,
+com a régua ``1..8``/``H..A`` desenhada na imagem embutida, onde a camada de texto não alcança; no
+`Workbook`, os 63 desses que estão no EPUB só batiam com o gabarito com a FEN girada. A régua é lida
+pelo classificador de glifos restrito às oito classes de cada eixo, e decide pela verossimilhança
+das duas hipóteses inteiras: 1.393 certos, 0 errados e 118 calados contra o EPUB, e nenhum diagrama
+dos 38 livros do `PDF/` virado para as pretas. Sem o `char_classifier.pt` instalado a leitura cala.
+Onde nem a camada nem a imagem têm régua, o prior estrutural continua sendo o único sinal.*
+
 ### Decisão pendente: qual modelo o app usa
 
 `DEFAULT_MODEL_PATH` continua apontando para `models/piece_classifier.pt`, o checkpoint

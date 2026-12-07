@@ -1484,6 +1484,21 @@ def board_coordinates_for(
     return BoardCoordinates(ranks_top_to_bottom=ranks_run, files_left_to_right=files_run)
 
 
+def _coordenadas_do_diagrama(page: fitz.Page, bbox: tuple[float, float, float, float]) -> BoardCoordinates | None:
+    """As coordenadas da camada de texto; sem elas, as dos pixels da imagem do diagrama.
+
+    A camada vem primeiro porque é texto e não leitura: quando ela responde, responde. A imagem
+    entra depois, com import tardio porque traz `cv2` e, quando há régua, o classificador de
+    glifos -- este módulo continua leve para quem só quer o texto em volta do diagrama.
+    """
+    da_camada = board_coordinates_for(page, bbox)
+    if da_camada is not None:
+        return da_camada
+    from .coordenadas_na_imagem import coordenadas_da_imagem
+
+    return coordenadas_da_imagem(page, bbox)
+
+
 def contexts_for_page(
     page: fitz.Page,
     bboxes: Sequence[tuple[float, float, float, float]],
@@ -1508,9 +1523,10 @@ def contexts_for_page(
     buckets = assign_lines_to_diagrams(lines, bboxes, radius_pt=radius_pt)
     contexts = [context_from_lines(bucket, page_number=page_number) for bucket in buckets]
     # Passo C10: as coordenadas da borda, quando a página as imprime. Uma leitura da
-    # camada de texto por diagrama; `None` na página digitalizada, e a política cala.
+    # camada de texto por diagrama; sem ela, a régua desenhada **na imagem** do diagrama
+    # (`coordenadas_na_imagem`, a pendência da S-13 no Hansen). `None` nas duas, e a política cala.
     contexts = [
-        replace(context, coordinates=board_coordinates_for(page, bbox))
+        replace(context, coordinates=_coordenadas_do_diagrama(page, bbox))
         for context, bbox in zip(contexts, bboxes, strict=True)
     ]
 
