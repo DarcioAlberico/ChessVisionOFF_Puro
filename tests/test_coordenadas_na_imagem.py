@@ -9,7 +9,9 @@ verdade. Um leitor que só devolvesse uma lista pronta passaria com a régua do 
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import cv2
@@ -21,7 +23,9 @@ from chess_diagram_ocr.coordenadas_na_imagem import (
     LIMIAR_DE_DECISAO,
     LeituraDasCoordenadas,
     coordenadas_da_imagem,
+    impressao_do_leitor,
     ler_coordenadas,
+    quadrado_do_tabuleiro,
 )
 
 CASA = 88
@@ -153,6 +157,20 @@ class CalaTests(unittest.TestCase):
         leitura = LeituraDasCoordenadas(por_faixa={"esq": -LIMIAR_DE_DECISAO * 1.1}, rotulos=8)
         self.assertFalse(leitura.ponto_de_vista_das_brancas)
 
+    def test_caixa_alta_sem_aperto_cala(self) -> None:
+        """A caixa do `Schiller` p. 100: título acima do tabuleiro, 109 x 133 pt, e o aperto não vale.
+
+        Um quadrado encostado no topo punha a faixa de baixo sobre a primeira fila, e as peças
+        votavam como colunas. Sem saber onde o tabuleiro está, não há faixa a ler.
+        """
+        papel = np.full((1330, 1090, 3), 255, np.uint8)
+        self.assertIsNone(quadrado_do_tabuleiro(papel, (0.0, 0.0, 1090.0, 1330.0)))
+        self.assertEqual(ler_coordenadas(papel, (0.0, 0.0, 1090.0, 1330.0), LeitorDeBarras()).rotulos, 0)
+
+    def test_caixa_quase_quadrada_sem_aperto_e_o_tabuleiro(self) -> None:
+        papel = np.full((820, 800, 3), 255, np.uint8)
+        self.assertEqual(quadrado_do_tabuleiro(papel, (0.0, 0.0, 800.0, 820.0)), (0, 0, 800))
+
     def test_caixa_vazia_cala(self) -> None:
         doc = fitz.open()
         page = doc.new_page(width=612, height=792)
@@ -167,6 +185,37 @@ class LeituraEmPixelsTests(unittest.TestCase):
         self.assertEqual(leitura.rotulos, 16)
         self.assertLess(leitura.por_faixa["esq"], -LIMIAR_DE_DECISAO)
         self.assertLess(leitura.por_faixa["baixo"], -LIMIAR_DE_DECISAO)
+
+
+class ImpressaoDoLeitorTests(unittest.TestCase):
+    """O relatório de campo diz se a régua tinha com que ler (S-218): sem os pesos, ela cala."""
+
+    def test_sem_pesos_a_impressao_e_none(self) -> None:
+        with mock.patch.object(modulo, "_pesos_configurados", return_value=Path("nao/existe.pt")):
+            self.assertIsNone(impressao_do_leitor())
+
+    def test_com_pesos_grava_nome_e_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as pasta:
+            pesos = Path(pasta) / "glifos.pt"
+            pesos.write_bytes(b"pesos")
+            with mock.patch.object(modulo, "_pesos_configurados", return_value=pesos):
+                impressao = impressao_do_leitor()
+        assert impressao is not None
+        self.assertEqual(impressao["file"], "glifos.pt")
+        self.assertEqual(len(impressao["sha256"]), 16)
+
+    def test_o_relatorio_de_campo_grava_a_impressao(self) -> None:
+        from chess_diagram_ocr.field_eval import measurement_fingerprint
+
+        with mock.patch.object(modulo, "impressao_do_leitor", return_value={"file": "x.pt", "sha256": "ab"}):
+            self.assertEqual(measurement_fingerprint()["glyph_model"], {"file": "x.pt", "sha256": "ab"})
+
+    def test_o_carregador_de_glifos_esta_no_fecho_medido(self) -> None:
+        from chess_diagram_ocr.field_eval import measured_modules
+
+        fecho = measured_modules()
+        self.assertIn("chess_diagram_ocr.coordenadas_na_imagem", fecho)
+        self.assertIn("chess_diagram_ocr.text.modelo", fecho)
 
 
 class ContextoDaPaginaTests(unittest.TestCase):

@@ -54,13 +54,21 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import TYPE_CHECKING, Protocol
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
 
 import cv2
 import numpy as np
 
 from .board_detection import INNER_GRID_MIN_CHECKER_GAIN, board_checker_score, fit_inner_board
+from .config import DEFAULT_GLYPH_MODEL_PATH
 from .orientation import BoardCoordinates
+from .settings import load_settings
+
+# **No topo, e não tardio**: o classificador de glifos decide números do relatório de campo desde que
+# a régua da imagem existe, e o fecho da S-218 poda o `text/` importado tarde (`OPTIONAL_BACKENDS`).
+# Aqui ele entra no digest -- só `text/modelo` e o que ele importa, não o leitor de página.
+from .text.modelo import CAMINHO_PADRAO_META, carregar_classificador, impressao_do_arquivo
 
 if TYPE_CHECKING:
     import fitz
@@ -99,6 +107,16 @@ MINIMO_DE_ROTULOS = 4
 """Glifos de uma faixa para ela votar. O mesmo piso de `board_coordinates_for`: a numeração de
 um exercício ao lado do diagrama é um glifo só, e não uma régua."""
 
+QUADRATURA_DA_CAIXA = 0.08
+"""Diferença máxima entre largura e altura, relativa ao lado maior, para a caixa **ser** o tabuleiro.
+
+Quando o aperto do `fit_inner_board` não vale, a caixa inteira faz as vezes do tabuleiro -- e isso só
+é verdade se ela for quadrada. A caixa da p. 100 do `Schiller` (campo, S-99) traz o título da partida
+acima do tabuleiro: 109 x 133 pt. Um quadrado encostado no topo pôs a "faixa de baixo" sobre a
+primeira fila, e as peças dela votaram como colunas ``h..a`` (-15,5 nats, logo acima do limiar), o
+que virou para as pretas um diagrama certo. Sem saber onde o tabuleiro está, a leitura cala. No
+Hansen são 6 de 4.793 caixas acima disto; no censo do acervo, 34 de 1.555."""
+
 LIMIAR_DE_DECISAO = 15.0
 """Log-verossimilhança (nats), brancas menos pretas, abaixo da qual a leitura cala.
 
@@ -117,6 +135,29 @@ class LeitorDeGlifos(Protocol):
     def probabilidades(self, recortes: list[np.ndarray]) -> np.ndarray: ...
 
 
+def _pesos_configurados() -> Path | None:
+    """`ocr.glyph_model` (ou `CVOFF_OCR_GLYPH_MODEL`); `None` deixa o `.pt` ao lado do metadado.
+
+    A mesma leitura de `text.recognizer.classificador_configurado`, repetida aqui para o carregador
+    sair de `text/modelo` -- que está no fecho medido -- e não do leitor de página, que não está.
+    """
+    pesos = load_settings().ocr.glyph_model.strip()
+    return Path(pesos) if pesos else None
+
+
+def impressao_do_leitor() -> dict[str, Any] | None:
+    """Os pesos de glifo que a leitura da régua usaria, para o relatório de campo; `None` sem eles.
+
+    O hash dos pesos já é conferido contra o `char_meta.json` versionado, então o que o relatório
+    precisa dizer é **se** o leitor estava lá: sem o `.pt` a régua cala, e o mesmo código mede outro
+    número. É a diferença entre o checkout principal e um worktree recém-criado.
+    """
+    caminho = _pesos_configurados() or DEFAULT_GLYPH_MODEL_PATH
+    if not caminho.is_file():
+        return None
+    return {"file": caminho.name, "sha256": impressao_do_arquivo(caminho)[:16]}
+
+
 @lru_cache(maxsize=1)
 def _leitor_padrao() -> LeitorDeGlifos | None:
     """O classificador de glifos que a configuração aponta, ou `None` quando ele não está lá.
@@ -126,9 +167,7 @@ def _leitor_padrao() -> LeitorDeGlifos | None:
     antes. Uma vez só por processo, inclusive a recusa.
     """
     try:
-        from .text.recognizer import classificador_configurado
-
-        return classificador_configurado()
+        return carregar_classificador(CAMINHO_PADRAO_META, _pesos_configurados())
     except Exception as exc:  # noqa: BLE001 - modelo ausente, de outro treino ou sem torch: cala
         logger.info("Coordenadas da imagem desligadas: classificador de glifos indisponível (%s).", exc)
         return None
@@ -162,22 +201,26 @@ class LeituraDasCoordenadas:
         return self.pontuacao > 0
 
 
-def quadrado_do_tabuleiro(imagem_rgb: np.ndarray, caixa: tuple[float, float, float, float]) -> tuple[int, int, int]:
+def quadrado_do_tabuleiro(
+    imagem_rgb: np.ndarray, caixa: tuple[float, float, float, float]
+) -> tuple[int, int, int] | None:
     """`(x, y, lado)` do tabuleiro de verdade dentro de `caixa`, em pixels de `imagem_rgb`.
 
     `fit_inner_board` acha a grade dentro da moldura e da régua (na imagem embutida as duas são
     parte da caixa), e o aperto só vale se o contraste de casa subir -- a mesma régua do
     `tighten_board`, sem a qual o tabuleiro hachurado do `Catastrophes 1` encolhia uma fila.
-    Sem aperto, a caixa é o tabuleiro: é o caso do achado de contorno.
+    Sem aperto, a caixa é o tabuleiro: é o caso do achado de contorno -- se ela for quadrada. Não
+    sendo (`QUADRATURA_DA_CAIXA`), `None`: o tabuleiro está em algum lugar dentro dela, e chutar um
+    canto lê peça como rótulo.
 
     Não roda o detector de contorno de novo, e é de propósito: medido no Hansen, ele acha o mesmo
     quadrado a poucos pixels deste, por 1 a 3 s contra 40 a 130 ms.
     """
     x0, y0, x1, y1 = (int(round(v)) for v in caixa)
     recorte = imagem_rgb[y0:y1, x0:x1]
-    lado_da_caixa = max(1, min(x1 - x0, y1 - y0))
     if recorte.size == 0:
-        return x0, y0, lado_da_caixa
+        return None
+    largura, altura = x1 - x0, y1 - y0
     dentro = fit_inner_board(recorte)
     if dentro is not None:
         ix0, iy0, ix1, iy1 = dentro
@@ -188,7 +231,9 @@ def quadrado_do_tabuleiro(imagem_rgb: np.ndarray, caixa: tuple[float, float, flo
             minimo_absoluto, minimo_relativo = INNER_GRID_MIN_CHECKER_GAIN
             if depois >= antes + minimo_absoluto and depois >= antes * minimo_relativo:
                 return x0 + ix0, y0 + iy0, max(1, min(ix1 - ix0, iy1 - iy0))
-    return x0, y0, lado_da_caixa
+    if abs(largura - altura) > QUADRATURA_DA_CAIXA * max(largura, altura):
+        return None
+    return x0, y0, max(1, min(largura, altura))
 
 
 def _banda_escura(perfil: Sequence[float], minimo: int) -> int:
@@ -323,6 +368,8 @@ def ler_coordenadas(
     """
     cinza = cv2.cvtColor(imagem_rgb, cv2.COLOR_RGB2GRAY) if imagem_rgb.ndim == 3 else imagem_rgb
     quadrado = quadrado_do_tabuleiro(imagem_rgb, caixa)
+    if quadrado is None:
+        return LeituraDasCoordenadas()
     candidatas: dict[str, list[tuple[int, np.ndarray]]] = {}
     for nome, fatias in faixas_de_rotulos(cinza, quadrado).items():
         glifos = [(i, g) for i, fatia in enumerate(fatias) if (g := _glifo(fatia)) is not None]
