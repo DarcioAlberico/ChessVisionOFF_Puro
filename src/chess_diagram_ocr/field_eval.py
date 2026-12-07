@@ -617,8 +617,14 @@ def measurement_fingerprint(
             fontes.append((dotted.removeprefix(f"{PACOTE}."), arquivo))
 
     por_modulo = {nome: _digest_of([arquivo], raiz) for nome, arquivo in fontes}
+    # Tardio de propósito, e sem poda: `coordenadas_na_imagem` está no fecho por `pdf_text`.
+    from .coordenadas_na_imagem import impressao_do_leitor
+
     return {
         "model": modelo,
+        # **O segundo modelo do caminho.** A régua impressa nos pixels (S-13) lê os rótulos com o
+        # classificador de glifos, e sem os pesos ela cala: o mesmo código mede outro número.
+        "glyph_model": impressao_do_leitor(),
         "commit": _git(["rev-parse", "HEAD"], raiz),
         "dirty": None if sujo is None else bool(sujo),
         "ocr": ocr_engine or "off",

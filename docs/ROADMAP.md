@@ -295,6 +295,22 @@ as lê, e a `CoordinateRule` de `orientation.py` gira o mapeamento sem girar a i
 (`black_point_of_view`), com teste em `tests/test_orientation.py`. Onde a camada de texto não tem as
 coordenadas, nada mudou: o prior estrutural continua sendo o único sinal.*
 
+✅ *E onde a régua é **pixel da imagem**, em 2026-12-07 (`coordenadas_na_imagem.py`). O caso apareceu
+medido no Hansen (`PDF Digitais/`): 984 dos 4.793 diagramas dos 13 livros estão do lado das pretas,
+com a régua ``1..8``/``H..A`` desenhada na imagem embutida, onde a camada de texto não alcança; no
+`Workbook`, os 63 desses que estão no EPUB só batiam com o gabarito com a FEN girada. A régua é lida
+pelo classificador de glifos restrito às oito classes de cada eixo, e decide pela verossimilhança
+das duas hipóteses inteiras: 1.393 certos, 0 errados e 118 calados contra o EPUB, e nenhum diagrama
+dos 38 livros do `PDF/` virado para as pretas. Sem o `char_classifier.pt` instalado a leitura cala.
+Onde nem a camada nem a imagem têm régua, o prior estrutural continua sendo o único sinal.
+O campo da S-99 pegou o que o Hansen não pegava: a caixa da p. 100 do `Schiller` traz o título
+acima do tabuleiro, e um quadrado encostado no topo leu as peças da primeira fila como colunas
+``h..a`` -- caixa fora do quadrado sem aperto agora cala (`QUADRATURA_DA_CAIXA`), e o campo voltou
+idêntico nos quatro modelos. O custo some no ruído do `cvoff-field`: 67,7 s contra 66,4 s com a
+máquina ociosa (lado a lado sob contenção, 175 s contra 156 s do `main`); no censo do acervo, 86 ms
+de mediana por caixa. O relatório grava `glyph_model`: sem os pesos a régua cala, e o mesmo código
+mede outro número.*
+
 ### Decisão pendente: qual modelo o app usa
 
 `DEFAULT_MODEL_PATH` continua apontando para `models/piece_classifier.pt`, o checkpoint
