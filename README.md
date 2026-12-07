@@ -1146,6 +1146,7 @@ src/chess_diagram_ocr/
   calibration.py        temperature scaling e curva de confiabilidade
   checkpoint.py         leitura e escrita de checkpoints, com metadados de treino
   config.py             classes de pecas, tamanhos, limiares e caminhos padrao
+  coordenadas_na_imagem.py  a regua 1-8/a-h desenhada na imagem do diagrama, lida pelo classificador de glifos: o lado das pretas onde a camada de texto nao alcanca (S-13)
   cor_por_livro.py      calibrador de cor por livro: a tinta do centro da casa contra as pecas corrigidas do mesmo livro (C5)
   dataset.py            dataset de treino, cache limitado e amostrador por tabuleiro
   dataset_browser.py    listar, filtrar, recorrigir e remover amostras
