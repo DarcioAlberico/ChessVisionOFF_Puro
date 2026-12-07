@@ -306,9 +306,10 @@ Onde nem a camada nem a imagem têm régua, o prior estrutural continua sendo o 
 O campo da S-99 pegou o que o Hansen não pegava: a caixa da p. 100 do `Schiller` traz o título
 acima do tabuleiro, e um quadrado encostado no topo leu as peças da primeira fila como colunas
 ``h..a`` -- caixa fora do quadrado sem aperto agora cala (`QUADRATURA_DA_CAIXA`), e o campo voltou
-idêntico nos quatro modelos. Custa ~12% no `cvoff-field` (175 s contra 155 s do `main` no mesmo
-minuto, sob contenção), e o relatório grava `glyph_model`: sem os pesos a régua cala, e o mesmo
-código mede outro número.*
+idêntico nos quatro modelos. O custo some no ruído do `cvoff-field`: 67,7 s contra 66,4 s com a
+máquina ociosa (lado a lado sob contenção, 175 s contra 156 s do `main`); no censo do acervo, 86 ms
+de mediana por caixa. O relatório grava `glyph_model`: sem os pesos a régua cala, e o mesmo código
+mede outro número.*
 
 ### Decisão pendente: qual modelo o app usa
 
