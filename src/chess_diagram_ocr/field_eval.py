@@ -41,13 +41,18 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .atomic_io import atomic_write_text
 from .board_detection import NoBoardDetectedError
 from .checkpoint import CheckpointDescription, describe_checkpoint, git_commit, git_worktree_dirty
 from .config import ACCEPT_MIN_CONFIDENCE, PROJECT_ROOT
 from .service import OcrService, RecognitionOptions, RecognizedDiagram
+
+if TYPE_CHECKING:
+    import chess
+
+    from .engine import EngineAnalyzer, Evaluation
 
 logger = logging.getLogger(__name__)
 
@@ -577,14 +582,12 @@ def _impressao_do_motor() -> dict[str, str] | None:
     mesmos vereditos sobre posição válida, mas não há nada que garanta isso para outro par de
     binários. Sem motor o mate em 3+ fica «não verificado», e o mesmo código mede outro número.
 
-    Por conteúdo, como o modelo (S-219): o nome `stockfish.exe` não diz qual Stockfish é.
+    Por conteúdo, como o modelo (S-219): o nome `stockfish.exe` não diz qual Stockfish é. Sem `try`:
+    `find_engine` e `load_settings` nunca levantam, e preferência ilegível cai no padrão.
     """
     from .estipulacao import caminho_do_motor
 
-    try:
-        caminho = caminho_do_motor()
-    except Exception:  # noqa: BLE001 - preferências ilegíveis: o motor não seria achado na medição
-        return None
+    caminho = caminho_do_motor()
     if caminho is None or not caminho.is_file():
         return None
     return {"file": caminho.name, "sha256": _digest_file(caminho)}
@@ -1492,11 +1495,14 @@ class _MotorVigiado:
     Fica entre a conferência e o motor de verdade porque `estipulacao.verificar` engole a exceção do
     motor -- na janela ela é nota, não erro --, então quem quer saber dela tem de olhar antes.
     Resolve o motor na primeira pergunta e só nela: a página sem mate em 3+ não abre processo.
+
+    Anota `RuntimeError`, que é o contrato do `EngineAnalyzer`: o motor que não abre
+    (`MotorNaoRespondeu`), o que morre no meio do `go` e o que responde erro chegam todos assim.
     """
 
-    def __init__(self, resolver: Callable[[], Any]) -> None:
+    def __init__(self, resolver: Callable[[], EngineAnalyzer | None]) -> None:
         self._resolver = resolver
-        self._motor: Any = None
+        self._motor: EngineAnalyzer | None = None
         self._resolvido = False
         self.falhas: list[str] = []
 
@@ -1506,10 +1512,12 @@ class _MotorVigiado:
             self._resolvido = True
         return self if self._motor is not None else None
 
-    def mate_in(self, board: Any, lances: int, **kwargs: Any) -> Any:
+    def mate_in(self, board: chess.Board, lances: int, *, nodes: int) -> Evaluation:
+        motor = self._motor
+        assert motor is not None  # `__call__` só entrega a vigia que tem motor
         try:
-            return self._motor.mate_in(board, lances, **kwargs)
-        except Exception as exc:
+            return motor.mate_in(board, lances, nodes=nodes)
+        except RuntimeError as exc:
             self.falhas.append(f"{board.fen()}: {exc}")
             raise
 
