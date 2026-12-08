@@ -11,8 +11,8 @@ outro predicado: em vez de jogar a linha impressa, joga-se a **exigência**.
 ajudado ``h#``, inverso ``s#`` e reflexo ``r#`` são recusados de propósito -- as regras são
 outras). ``verificar`` decide se a posição lida a cumpre: mate em 1–2 por busca exaustiva em
 ``python-chess`` (ordem de 10³ nós, determinística, sem dependência), mate em 3–4 pelo motor
-UCI quando ``engine.find_engine`` o acha (``go mate N`` com teto de tempo) e «não verificado
-(sem motor)» quando não. ``conferir`` tenta, quando não fecha, as **mesmas candidatas do C11**
+UCI quando ``engine.find_engine`` o acha (``go mate N`` com teto de nós, ``NOS_DO_MOTOR``) e «não
+verificado (sem motor)» quando não. ``conferir`` tenta, quando não fecha, as **mesmas candidatas do C11**
 (``lance_seguinte._candidatas``: a segunda opção das casas hesitantes, a cor de qualquer peça) e
 adota a troca **única** que faz fechar. ``apply_stipulation`` é a costura para ``service`` e
 ``pdf_to_pgn``, no molde de ``apply_next_move``.
@@ -41,10 +41,12 @@ from typing import TYPE_CHECKING, Any
 import chess
 
 from .config import PIECE_CLASSES
-from .fen_utils import check_position, fen_from_class_indices
+from .fen_utils import check_position, describe_status, fen_from_class_indices
 from .semantics import compose_fen
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from .engine import EngineAnalyzer
     from .inference import BoardPrediction
     from .semantics import SideToMove
@@ -55,10 +57,12 @@ __all__ = [
     "LANCES_DA_BUSCA",
     "LIMITE_NOS",
     "MAX_LANCES",
+    "NOS_DO_MOTOR",
     "Estipulacao",
     "ReparoPelaEstipulacao",
     "Verificacao",
     "apply_stipulation",
+    "caminho_do_motor",
     "conferir",
     "esquecer_motor",
     "estipulacao_de_pagina",
@@ -80,9 +84,28 @@ LIMITE_NOS = 400_000
 «orçamento». Um mate em 2 real fecha em milhares; uma posição lixo com muitas peças é onde
 este teto fala. ~2 s nesta máquina."""
 
-TEMPO_MOTOR_S = 3.0
-"""Teto de tempo do ``go mate N`` no motor. Um mate em 3–4 de livro sai em milissegundos; o
-teto só é gasto quando **não há** mate -- que é a resposta que interessa."""
+NOS_DO_MOTOR = 2_000_000
+"""Teto do ``go mate N`` no motor, em nós. Um mate em 3–4 de livro sai em milhares de nós; o
+teto só é gasto quando **não há** mate -- que é a resposta que interessa.
+
+**Era um teto de tempo, de 3 s, e o veredito dependia da carga da máquina** (2026-12-08). Com a
+máquina ocupada a mesma posição recebia menos busca, e nada no relatório de campo dizia isso.
+Com teto de nós, uma thread e a tabela limpa (`engine.EngineAnalyzer.mate_in`), a mesma
+conferência dá a mesma resposta em qualquer máquina que tenha o mesmo binário.
+
+Calibrado nas 14 posições válidas que o campo manda ao motor, com os dois Stockfish desta máquina
+(o do SCID e o 19 de `engine/`). Com tabela limpa, cada conferência repete os mesmos nós. De 250
+mil nós para cima, todos os vereditos de 3 s se repetem, e o mate mais caro custa 143 mil (o #4
+do Niemeijer). Dois milhões dão catorze vezes essa folga, e o «não fecha» mais caro sai em menos
+de 2 s aqui."""
+
+THREADS_DO_MOTOR = 1
+"""Uma thread, sempre, seja qual for a configuração da sala de análise. A busca em várias threads
+não se repete, e o teto de nós só torna o veredito reproduzível com uma."""
+
+HASH_DO_MOTOR_MB = 16
+"""Tabela de transposição fixa, no padrão do Stockfish. O tamanho dela muda o que uma busca com
+teto de nós visita, então ele não pode vir das preferências de quem mede."""
 
 MAX_TROCAS = 2
 """Como no C11: uma casa de cor trocada é o caso do campo; duas cobrem um rei recolorido."""
@@ -213,8 +236,8 @@ class Verificacao:
 
     fecha: bool | None
     """``True``: há mate forçado em N. ``False``: não há (pela busca inteira, ou pelo motor no
-    teto de tempo). ``None``: não verificado -- posição ilegal, sem motor para N > 2, ou
-    orçamento esgotado."""
+    teto de nós). ``None``: não verificado -- posição ilegal, posição que o motor não aceita, sem
+    motor para N > 2, ou orçamento esgotado."""
 
     chaves: tuple[str, ...] = ()
     """As chaves achadas, em SAN (até duas: uma é o problema; duas é «cozido»)."""
@@ -321,7 +344,7 @@ def verificar(
     *,
     motor: EngineAnalyzer | None = None,
     limite_nos: int = LIMITE_NOS,
-    tempo_motor_s: float = TEMPO_MOTOR_S,
+    nos_motor: int = NOS_DO_MOTOR,
 ) -> Verificacao:
     """A exigência jogada sobre ``placement`` com ``turn`` a jogar."""
     board = _tabuleiro(placement, turn)
@@ -356,10 +379,19 @@ def verificar(
                                motivo=f"{estipulacao.descricao} fecha por mais de uma chave ({', '.join(sans)}): cozido")
         return Verificacao(True, chaves=sans, metodo="busca", nos=nos,
                            motivo=f"{estipulacao.descricao} fecha: 1.{sans[0]}")
+    if not board.is_valid():
+        # **O motor só recebe posição que o UCI aceita** (2026-12-08). A leitura com o rei de quem
+        # não joga em xeque passa pela legalidade da S-15, que a deixa para a revisão, e chegava
+        # ao motor: no campo o Stockfish do SCID morreu numa delas (0xC0000005) e respondeu
+        # «mate em 5» na outra, e o Stockfish 19 morreu nas duas. O veredito dependia do binário,
+        # e nenhum dos dois era sobre a posição. Vem antes do «sem motor» para o motivo ser o mesmo
+        # com e sem binário instalado.
+        problemas = ", ".join(describe_status(board.status())) or "fora do que o UCI aceita"
+        return Verificacao(None, motivo=f"{estipulacao.descricao}: o motor não aceita a posição ({problemas})")
     if motor is None:
         return Verificacao(None, motivo=f"{estipulacao.descricao}: sem motor para mate em {lances}")
     try:
-        avaliacao = motor.mate_in(board, lances, time_s=tempo_motor_s)
+        avaliacao = motor.mate_in(board, lances, nodes=nos_motor)
     except Exception as exc:  # noqa: BLE001 - o motor é opcional; a falha dele é nota, não erro
         logger.warning("Motor falhou ao verificar %s: %s", estipulacao.rotulo, exc)
         return Verificacao(None, motivo=f"{estipulacao.descricao}: o motor falhou ({exc})")
@@ -374,9 +406,10 @@ def verificar(
         chave = avaliacao.best_move_san
         return Verificacao(True, chaves=(chave,) if chave else (), metodo="motor",
                            motivo=f"{estipulacao.descricao} fecha (motor): 1.{chave}")
+    teto = f"{nos_motor:,}".replace(",", ".")
     return Verificacao(False, metodo="motor",
                        motivo=f"{estipulacao.descricao} não fecha nesta leitura "
-                              f"(motor, {tempo_motor_s:g} s, profundidade {avaliacao.depth})")
+                              f"(motor, {teto} nós, profundidade {avaliacao.depth})")
 
 
 # --------------------------------------------------------------------------------- reparo
@@ -519,20 +552,37 @@ _MOTOR: dict[str, Any] = {}
 página de problemas tem seis diagramas. Fechado no `atexit`."""
 
 
+def caminho_do_motor() -> Path | None:
+    """O binário que a estipulação usa: o das configurações (`settings.engine.path`) ou o que
+    `engine.find_engine` achar; `None` quando a máquina não tem um.
+
+    **É o que o relatório de campo grava** (`field_eval.measurement_fingerprint`), e por isso mora
+    num lugar só: o checkout principal aponta para o Stockfish 19 de `engine/` pelo `settings.json`,
+    e um worktree, sem esse arquivo, cai no Stockfish do SCID -- dois motores na mesma máquina.
+    """
+    from . import engine
+    from . import settings as preferencias
+
+    return engine.find_engine(preferencias.load_settings().engine.path or None)
+
+
 def motor_padrao() -> EngineAnalyzer | None:
-    """O motor UCI das configurações (`settings.engine.path`) ou de `engine.find_engine`, ou
-    `None` quando a máquina não tem um. Um processo por sessão; nunca levanta."""
+    """O motor UCI de `caminho_do_motor`, ou `None` quando a máquina não tem um. Um processo por
+    sessão; nunca levanta.
+
+    Com `THREADS_DO_MOTOR` e `HASH_DO_MOTOR_MB`, e não com as threads e a tabela das preferências
+    da sala de análise: a estipulação é uma pergunta de sim ou não, e a resposta não pode mudar com
+    a máquina de quem lê.
+    """
     if "motor" in _MOTOR:
         return _MOTOR["motor"]
     motor: EngineAnalyzer | None = None
     try:
         from . import engine
-        from . import settings as preferencias
 
-        configurado = preferencias.load_settings().engine
-        caminho = engine.find_engine(configurado.path or None)
+        caminho = caminho_do_motor()
         if caminho is not None:
-            motor = engine.EngineAnalyzer(caminho, movetime_ms=configurado.movetime_ms, threads=configurado.threads)
+            motor = engine.EngineAnalyzer(caminho, threads=THREADS_DO_MOTOR, hash_mb=HASH_DO_MOTOR_MB)
             registrar_fecho(motor)
             logger.info("Motor UCI para a estipulação: %s", caminho)
         else:

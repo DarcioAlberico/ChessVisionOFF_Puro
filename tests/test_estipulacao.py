@@ -18,6 +18,7 @@ from test_inference import probs_for_fen
 
 from chess_diagram_ocr.config import PIECE_TO_IDX
 from chess_diagram_ocr.estipulacao import (
+    NOS_DO_MOTOR,
     Estipulacao,
     apply_stipulation,
     conferir,
@@ -159,10 +160,10 @@ class BuscaTests(unittest.TestCase):
         class Motor:
             def __init__(self, mate: int | None) -> None:
                 self.mate = mate
-                self.pedidos: list[tuple[int, float]] = []
+                self.pedidos: list[tuple[int, int]] = []
 
-            def mate_in(self, board: chess.Board, lances: int, *, time_s: float) -> object:
-                self.pedidos.append((lances, time_s))
+            def mate_in(self, board: chess.Board, lances: int, *, nodes: int) -> object:
+                self.pedidos.append((lances, nodes))
                 return type("Av", (), {"mate_in": self.mate, "best_move_san": "Qd1+", "depth": 12})()
 
         # `mate_in` do motor é do ponto de vista das brancas: -3 é mate das pretas em 3.
@@ -170,13 +171,38 @@ class BuscaTests(unittest.TestCase):
         resposta = verificar(TRUTH, chess.BLACK, Estipulacao(3), motor=pretas)  # type: ignore[arg-type]
         self.assertTrue(resposta.fecha)
         self.assertEqual(resposta.metodo, "motor")
-        self.assertEqual(pretas.pedidos, [(3, 3.0)])
+        self.assertEqual(pretas.pedidos, [(3, NOS_DO_MOTOR)])
         sem_mate = Motor(None)
         resposta = verificar(TRUTH, chess.BLACK, Estipulacao(3), motor=sem_mate)  # type: ignore[arg-type]
         self.assertIs(resposta.fecha, False)
         self.assertIn("profundidade 12", resposta.motivo)
+        self.assertIn("2.000.000 nós", resposta.motivo, "o teto é de nós, e o motivo diz qual")
         longo = Motor(-5)
         self.assertIs(verificar(TRUTH, chess.BLACK, Estipulacao(3), motor=longo).fecha, False)  # type: ignore[arg-type]
+
+    def test_a_posicao_que_o_motor_nao_aceita_nao_chega_a_ele(self) -> None:
+        """**2026-12-08.** Uma leitura do campo, com o rei preto em c8 em xeque do peão de d7 e as
+        brancas a jogar: a legalidade da S-15 a deixa para a revisão, e ela chegava ao motor. O
+        Stockfish do SCID morria nela (0xC0000005) e o 19 também; noutra igual o do SCID
+        respondia «mate em 5». O veredito era do binário, e não da posição."""
+
+        class Motor:
+            def __init__(self) -> None:
+                self.pedidos: list[str] = []
+
+            def mate_in(self, board: chess.Board, lances: int, *, nodes: int) -> object:
+                self.pedidos.append(board.fen())
+                raise AssertionError("o motor não devia ter recebido esta posição")
+
+        lida = "2k1r3/3P4/4K2p/8/1P1nn1R1/6RN/3P4/1bR5"
+        motor = Motor()
+        resposta = verificar(lida, chess.WHITE, Estipulacao(3), motor=motor)  # type: ignore[arg-type]
+        self.assertIsNone(resposta.fecha)
+        self.assertEqual(motor.pedidos, [])
+        self.assertIn("o motor não aceita a posição", resposta.motivo)
+        self.assertIn("o lado que não joga está em xeque", resposta.motivo)
+        self.assertEqual(verificar(lida, chess.WHITE, Estipulacao(3), motor=None).motivo, resposta.motivo,
+                         "o motivo não pode depender de haver motor instalado")
 
 
 class ReparoTests(unittest.TestCase):
@@ -208,7 +234,7 @@ class ReparoTests(unittest.TestCase):
         chamadas: list[str] = []
 
         class Motor:
-            def mate_in(self, board: chess.Board, lances: int, *, time_s: float) -> object:
+            def mate_in(self, board: chess.Board, lances: int, *, nodes: int) -> object:
                 chamadas.append(board.board_fen())
                 return type("Av", (), {"mate_in": None, "best_move_san": "", "depth": 9})()
 
@@ -278,6 +304,45 @@ class MotorPadraoTests(unittest.TestCase):
                 self.assertIsNone(estipulacao.motor_padrao(), "a resposta é lembrada")
         finally:
             estipulacao.esquecer_motor()
+
+    def test_uma_thread_e_tabela_fixa_seja_qual_for_a_preferencia(self) -> None:
+        """**2026-12-08.** As threads e a tabela da sala de análise mudam o que uma busca com teto
+        de nós visita; a estipulação, que é sim ou não, não pode mudar com elas."""
+        from types import SimpleNamespace
+
+        from chess_diagram_ocr import estipulacao
+        from chess_diagram_ocr.settings import EngineSettings
+
+        preferencias = SimpleNamespace(engine=EngineSettings(path="C:/motor/sf.exe", threads=8, hash_mb=512))
+        estipulacao.esquecer_motor()
+        try:
+            with patch("chess_diagram_ocr.settings.load_settings", return_value=preferencias), \
+                 patch("chess_diagram_ocr.engine.find_engine", side_effect=lambda pedido: pedido) as achar:
+                motor = estipulacao.motor_padrao()
+            assert motor is not None
+            self.assertEqual(motor.opcoes, {"Threads": 1, "Hash": 16})
+            achar.assert_called_once_with("C:/motor/sf.exe")
+        finally:
+            estipulacao.esquecer_motor()
+
+
+class MotorDeVerdadeTests(unittest.TestCase):
+    """Com o Stockfish desta máquina, quando há um; sem motor (a CI) o teste pula."""
+
+    def test_a_mesma_conferencia_custa_os_mesmos_nos(self) -> None:
+        """**2026-12-08.** O #4 do Niemeijer que o campo confere. Com a tabela da pergunta anterior,
+        a segunda conferência custava 29 nós em vez de 156 mil: a resposta dependia da ordem."""
+        from chess_diagram_ocr.engine import EngineAnalyzer, find_engine
+
+        caminho = find_engine()
+        if caminho is None:
+            self.skipTest("sem motor UCI nesta máquina")
+        board = chess.Board("8/2p4K/1p2N2N/6pk/1p1bp1p1/3B2P1/1r1p4/q7 w - - 0 1")
+        with EngineAnalyzer(caminho, threads=1, hash_mb=16) as motor:
+            primeira = motor.mate_in(board, 4, nodes=NOS_DO_MOTOR)
+            segunda = motor.mate_in(board, 4, nodes=NOS_DO_MOTOR)
+        self.assertEqual(primeira.mate_in, 4)
+        self.assertEqual((primeira.nodes, primeira.depth), (segunda.nodes, segunda.depth))
 
 
 if __name__ == "__main__":

@@ -1610,6 +1610,59 @@ para avançar 1 s por chamada: hoje a busca sai na expansão 0 (o relógio é co
 
 **Entregue** (2026-11-09): `decode.MAX_EXPANSOES = 600`, e `max_seconds` saiu da assinatura. O pior caso medido é o tabuleiro da S-358 (rei como argmax nas 64 casas): 500 expansões em 0,40 s, 600 em ~0,5 s, 700 em 0,67 s; um tabuleiro real custa cerca de um sétimo disso por expansão. O teste remenda `time.monotonic` (o módulo não importa mais `time`) e usa a leitura do `Kemeri` sem rei branco, que saía crua na expansão 0. No campo, o modelo de produção sai idêntico; o `mhsp` sai com 27 casas reparadas em vez de 28 (um diagrama do `Euwe Band 1-2` cujo reparo pedia mais de 600 expansões), e três rodadas do `mhsp`, duas delas em paralelo, saíram idênticas fora o tempo.
 
+**Continuação em 2026-12-08: a estipulação também sem relógio.** A premissa 5 tinha um segundo endereço,
+anotado na junção (linha 13 do §8 do roadmap) e sem item: a conferência de «mate em N» com N > 2 perguntava
+ao Stockfish com 3 s de relógio (`TEMPO_MOTOR_S`). O veredito dependia de coisas que não são a posição:
+
+- **A tabela que sobrevivia.** O processo do motor durava a sessão inteira, e a tabela de transposição com
+  ele. O #4 do `Niemeijer` custou 156.015 nós na primeira pergunta e 29 na segunda, em profundidade 1: a
+  segunda resposta vinha da tabela, e a ordem das páginas decidia o que o motor já sabia.
+- **O relógio.** Os mates que fecham pedem no máximo 143 mil nós, 0,05 a 0,09 s nesta máquina, e nenhum
+  veredito do campo mudou por isso. Mas a busca que não acha nada corria até onde a máquina deixasse: a mesma
+  leitura sem o peão de b6 terminou sozinha em 1,07 s e 5,2 milhões de nós no `s108`, e foi cortada pelos
+  3 s com 17,4 milhões no `mhsp`.
+- **As preferências de quem lê.** `motor_padrao` abria o motor com as threads e a tabela de
+  `data/settings.json`, e com mais de uma thread o Stockfish não repete a própria busca.
+- **O motor que não abre.** Em 2026-12-07, com quatro medições em paralelo, o Stockfish não respondeu ao
+  `uci` nos 10 s do `popen_uci`, e um «não fecha» do `mhsp` virou «não verificada». Nada avisou: na leitura,
+  o motor que falha é nota (S-33), e a medição herdava a regra.
+- **O binário.** A leitura com o rei de quem não joga em xeque passa pela legalidade da S-15, que a deixa
+  para a revisão, e chegava ao motor. Das duas que o campo mandou, o Stockfish do SCID morreu numa
+  (0xC0000005) e respondeu «mate em 5» na outra; o Stockfish 19 morreu nas duas.
+
+**Entregue** (2026-12-08):
+
+- `estipulacao.NOS_DO_MOTOR = 2_000_000`: `go mate N nodes K` numa tabela limpa a cada pergunta (um `game`
+  novo, que faz o `python-chess` mandar `ucinewgame`), com `Threads=1` e `Hash=16` fixos
+  (`THREADS_DO_MOTOR`, `HASH_DO_MOTOR_MB`), seja qual for a preferência. Calibrado nas 14 posições válidas e
+  distintas que os quatro modelos mandam ao motor nas páginas do `Niemeijer`, com os dois Stockfish desta
+  máquina: com 100 mil nós, três divergem do veredito de antes no SCID e uma no 19; de 250 mil para cima,
+  nenhuma. O mate mais caro pediu 143 mil nós (o #4 do `Niemeijer`, no SCID), e o teto dá 14 vezes isso. A
+  busca que não acha nada gasta o teto inteiro: a pior levou 1,5 s no SCID e 1,8 s no 19.
+- `verificar` não manda ao motor posição que `board.is_valid()` recusa: ela sai «não verificada», com o
+  motivo da `fen_utils.describe_status`, e o motivo é o mesmo com e sem motor instalado.
+- `field_eval.evaluate_field` vigia o motor: se ele falha em qualquer pergunta, inclusive ao abrir, a medição
+  para com `MotorDaMedicaoFalhou`, a mesma regra do PDF que não abre (`FieldPageReadError`). Na leitura nada
+  muda: o motor caído continua virando «não verificada».
+- O relatório declara o binário em `measured_with.engine` (nome do arquivo e `sha256`), ao lado do
+  `glyph_model`. O checkout principal acha o Stockfish 19 pelo `data/settings.json`, e um worktree acha o do
+  SCID pelo `find_engine`: são dois motores, e nada dizia qual tinha medido.
+
+**No campo**, os quatro remedidos um de cada vez: três relatórios saem idênticos fora o tempo e a impressão,
+e o `s108` troca um «não fecha» por «não verificada» no `Niemeijer` (`stipulation_failed` 3 → 2,
+`stipulation_unverified` 0 → 1). É a leitura `2k1n3/3B4/4K3/8/3nn1Q1/7n/3B4/1bR5`, com o rei preto em xeque
+do bispo de d7 e as brancas a jogar, à qual o Stockfish do SCID respondia «mate em 5» depois de 10 milhões de
+nós. O `controle` mandava a outra leitura ilegal, a que derrubava o motor, e já a contava como «não
+verificada»: antes pela queda, agora pelo motivo certo.
+
+**Testes.** `test_mate_in_pede_nos_e_tabela_limpa_a_cada_vez`;
+`test_a_posicao_que_o_motor_nao_aceita_nao_chega_a_ele`;
+`test_uma_thread_e_tabela_fixa_seja_qual_for_a_preferencia`;
+`test_a_mesma_conferencia_custa_os_mesmos_nos` (motor de verdade, pulado sem binário);
+`test_o_motor_da_estipulacao_que_falha_derruba_a_medicao`;
+`test_o_motor_da_estipulacao_entra_por_nome_e_conteudo`;
+`test_todo_relatorio_corrente_declara_o_motor_da_estipulacao`.
+
 ## S-835 · Contadores de campo por campo tipado, não por frase
 
 **Problema** (confirmado por leitura). `field_eval.py:1225` e `:1233` contam `next_move_ambiguous` e

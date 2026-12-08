@@ -37,17 +37,22 @@ import logging
 import subprocess
 import time
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .atomic_io import atomic_write_text
 from .board_detection import NoBoardDetectedError
 from .checkpoint import CheckpointDescription, describe_checkpoint, git_commit, git_worktree_dirty
 from .config import ACCEPT_MIN_CONFIDENCE, PROJECT_ROOT
 from .service import OcrService, RecognitionOptions, RecognizedDiagram
+
+if TYPE_CHECKING:
+    import chess
+
+    from .engine import EngineAnalyzer, Evaluation
 
 logger = logging.getLogger(__name__)
 
@@ -568,6 +573,26 @@ def _git(args: list[str], raiz: Path) -> str | None:
     return saida.stdout.strip() if saida.returncode == 0 else None
 
 
+def _impressao_do_motor() -> dict[str, str] | None:
+    """O motor UCI que a estipulação usaria, por nome e conteúdo; `None` sem motor (2026-12-08).
+
+    **É a terceira entrada que muda o número, depois do modelo e do código.** Na mesma máquina o
+    checkout principal mede com o Stockfish 19 de `engine/`, que o `settings.json` aponta, e um
+    worktree mede com o do SCID, que `find_engine` acha sem ele. No conjunto de campo os dois dão os
+    mesmos vereditos sobre posição válida, mas não há nada que garanta isso para outro par de
+    binários. Sem motor o mate em 3+ fica «não verificado», e o mesmo código mede outro número.
+
+    Por conteúdo, como o modelo (S-219): o nome `stockfish.exe` não diz qual Stockfish é. Sem `try`:
+    `find_engine` e `load_settings` nunca levantam, e preferência ilegível cai no padrão.
+    """
+    from .estipulacao import caminho_do_motor
+
+    caminho = caminho_do_motor()
+    if caminho is None or not caminho.is_file():
+        return None
+    return {"file": caminho.name, "sha256": _digest_file(caminho)}
+
+
 def measurement_fingerprint(
     model_path: Path | None = None,
     root: Path | None = None,
@@ -625,6 +650,8 @@ def measurement_fingerprint(
         # **O segundo modelo do caminho.** A régua impressa nos pixels (S-13) lê os rótulos com o
         # classificador de glifos, e sem os pesos ela cala: o mesmo código mede outro número.
         "glyph_model": impressao_do_leitor(),
+        # **O terceiro binário do caminho** (2026-12-08): o motor UCI que confere mate em 3+.
+        "engine": _impressao_do_motor(),
         "commit": _git(["rev-parse", "HEAD"], raiz),
         "dirty": None if sujo is None else bool(sujo),
         "ocr": ocr_engine or "off",
@@ -1451,6 +1478,50 @@ class FieldPageReadError(RuntimeError):
     """
 
 
+class MotorDaMedicaoFalhou(RuntimeError):
+    """O motor UCI da estipulação falhou no meio de uma medição de campo (2026-12-08).
+
+    **Mesma regra do PDF que não abre (S-219): é falha, e não dado.** Na janela, o motor que não
+    responde vira «não verificada» e a leitura segue -- é a degradação que a S-33 pede. Na medição
+    a mesma frase mudava o número sem avisar: em 2026-12-07, quatro medições em paralelo deixaram o
+    Stockfish sem responder ao `uci` em dez segundos, e um «não fecha» do `mhsp` virou «não
+    verificada» com tudo o mais igual. A mensagem nomeia a página e a primeira falha.
+    """
+
+
+class _MotorVigiado:
+    """O motor da estipulação com as falhas anotadas, para a medição saber delas.
+
+    Fica entre a conferência e o motor de verdade porque `estipulacao.verificar` engole a exceção do
+    motor -- na janela ela é nota, não erro --, então quem quer saber dela tem de olhar antes.
+    Resolve o motor na primeira pergunta e só nela: a página sem mate em 3+ não abre processo.
+
+    Anota `RuntimeError`, que é o contrato do `EngineAnalyzer`: o motor que não abre
+    (`MotorNaoRespondeu`), o que morre no meio do `go` e o que responde erro chegam todos assim.
+    """
+
+    def __init__(self, resolver: Callable[[], EngineAnalyzer | None]) -> None:
+        self._resolver = resolver
+        self._motor: EngineAnalyzer | None = None
+        self._resolvido = False
+        self.falhas: list[str] = []
+
+    def __call__(self) -> _MotorVigiado | None:
+        if not self._resolvido:
+            self._motor = self._resolver()
+            self._resolvido = True
+        return self if self._motor is not None else None
+
+    def mate_in(self, board: chess.Board, lances: int, *, nodes: int) -> Evaluation:
+        motor = self._motor
+        assert motor is not None  # `__call__` só entrega a vigia que tem motor
+        try:
+            return motor.mate_in(board, lances, nodes=nodes)
+        except RuntimeError as exc:
+            self.falhas.append(f"{board.fen()}: {exc}")
+            raise
+
+
 def _pdf_path(page: FieldPage, pdf_dir: Path | None) -> Path:
     """Onde a medição procura o PDF desta página. Um lugar só, para o pré-voo e o laço."""
     return Path(pdf_dir) / page.pdf if pdf_dir is not None else Path(page.pdf)
@@ -1576,9 +1647,16 @@ def evaluate_field(
     O relatório sai carimbado com **que modelo, que gate e que DPI** produziram estes números
     (S-324): sem isso, dois relatórios de dois modelos sobre o mesmo conjunto são dois
     arquivos idênticos com nomes diferentes.
+
+    **O motor da estipulação que falha também derruba a medição** (`MotorDaMedicaoFalhou`): na
+    leitura ele vira «não verificada» e muda o número sem nada avisar.
     """
+    from .estipulacao import motor_padrao
+
     require_field_pdfs(pages, pdf_dir=pdf_dir)
     service = service or OcrService(model_path=options.model_path)
+    vigia = _MotorVigiado(options.stipulation_engine or motor_padrao)
+    options = replace(options, stipulation_engine=vigia)
     # Antes do laco, e nao no fim: um run que nao mediu pagina nenhuma ainda tem de dizer com
     # que modelo ele nao mediu nada. E aqui, e nao na CLI, porque a identidade e do que foi
     # medido -- deixa-la com quem chama recria o "dependia de quem gravou lembrar" (S-324).
@@ -1613,8 +1691,14 @@ def evaluate_field(
             accept_threshold=accept_threshold,
             seconds=decorrido,
             training_samples=(training_pages or {}).get((pagina.pdf, pagina.page), 0),
-            stipulation_engine=getattr(options, "stipulation_engine", None),
+            stipulation_engine=vigia,
         )
+        if vigia.falhas:
+            raise MotorDaMedicaoFalhou(
+                f"O motor da estipulação falhou ao medir {caminho} (página {pagina.page}): "
+                f"{vigia.falhas[0]}. Com o motor caído a conferência vira «não verificada» e o "
+                "número descreve outra coisa; meça de novo, com a máquina menos carregada."
+            )
         _accumulate(total, parcela)
         _accumulate(total.per_book.setdefault(pagina.pdf, FieldReport()), parcela)
         if pagina.regime:

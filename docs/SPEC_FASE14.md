@@ -1054,6 +1054,12 @@ rodou seria mais justo e é exatamente por onde um digest passa batido.
 `test_todo_relatorio_corrente_declara_com_que_codigo_mediu`;
 `test_todo_relatorio_corrente_mediu_o_codigo_de_hoje`.
 
+> **2026-12-08: o motor da estipulação entra na impressão.** `measured_with.engine` grava o binário
+> do Stockfish que confere os «mate em 3+», por nome e `sha256`, ao lado do `glyph_model`: o checkout
+> principal acha o Stockfish 19 pelo `data/settings.json`, e um worktree acha o do SCID. Junto, a
+> conferência passou a contar nós em vez de relógio, e o motor que falha derruba a medição em vez de
+> virar «não verificada» em silêncio — a continuação da S-834, em `SPEC_SOLIDEZ.md`.
+
 ---
 
 # Fase 15 — O dataset e o treino que não mentem
