@@ -762,6 +762,44 @@ class FieldRunTests(unittest.TestCase):
         self.assertIn("7", mensagem)
         self.assertIn("Failed to open file", mensagem)  # o original, que `cli.message_for` traduz
 
+    def test_o_motor_da_estipulacao_que_falha_derruba_a_medicao(self) -> None:
+        """**2026-12-08.** Na leitura, o motor que falha vira «não verificada» e a conta segue --
+        e na medição isso mudava o número sem avisar: em 2026-12-07 um «não fecha» do `mhsp` virou
+        «não verificada» porque o Stockfish não respondeu ao `uci` com a máquina carregada."""
+        mate3 = "5Rb1/4P3/KP6/1B1kq1P1/7p/p2N4/4P3/3Q1N2"  # Niemeijer: as brancas dão mate em 3
+        leitura = lido((0, 0, 10, 10), placement=mate3)
+        leitura.stipulation = "#3"
+        paginas = [FieldPage(pdf="a.pdf", page=4, reviewed=True,
+                             diagrams=(AnnotatedDiagram(bbox=(0, 0, 10, 10), placement=mate3),))]
+
+        class _Caido:
+            def mate_in(self, *_args: object, **_kwargs: object) -> object:
+                raise RuntimeError("O motor de análise falhou: engine process died unexpectedly")
+
+        opcoes = RecognitionOptions(stipulation_engine=_Caido)
+        with self.assertRaises(field_eval.MotorDaMedicaoFalhou) as capturado:
+            evaluate_field(paginas, options=opcoes, service=_FakeService({4: [leitura]}), pdf_dir=self.pasta)  # type: ignore[arg-type]
+
+        mensagem = str(capturado.exception)
+        self.assertIn("a.pdf", mensagem)
+        self.assertIn("página 4", mensagem)
+        self.assertIn("died unexpectedly", mensagem)
+
+        # Sem motor nenhum não é falha: a conferência fica «não verificada» -- fora da conta da
+        # verdade -- e o relatório diz que não havia motor (`measured_with.engine` nulo).
+        sem_motor = RecognitionOptions(stipulation_engine=lambda: None)
+        r = evaluate_field(paginas, options=sem_motor, service=_FakeService({4: [leitura]}), pdf_dir=self.pasta)  # type: ignore[arg-type]
+        self.assertEqual((r.stipulation_truth_checked, r.stipulation_truth_closes), (0, 0))
+
+        # E o motor que responde passa pela vigia sem mudar a resposta.
+        class _Vivo:
+            def mate_in(self, _board: object, _lances: int, *, nodes: int) -> object:
+                return type("Av", (), {"mate_in": 3, "best_move_san": "", "depth": 12})()
+
+        vivo = RecognitionOptions(stipulation_engine=_Vivo)
+        r = evaluate_field(paginas, options=vivo, service=_FakeService({4: [leitura]}), pdf_dir=self.pasta)  # type: ignore[arg-type]
+        self.assertEqual((r.stipulation_truth_checked, r.stipulation_truth_closes), (1, 1))
+
     def test_o_relatorio_separa_por_regime_e_por_livro(self) -> None:
         servico = _FakeService({1: [lido((0, 0, 10, 10))], 2: []})
         paginas = [
@@ -1582,6 +1620,33 @@ class ImpressaoDaMedicaoTests(unittest.TestCase):
             # O caminho ainda sai, e ainda sai relativo: dizer *qual* modelo faltava é metade
             # da informação, e é a metade que sobrevive a mudar de máquina.
             self.assertEqual(impressao["model"]["path"], "nao_existe.pt")
+
+    def test_o_motor_da_estipulacao_entra_por_nome_e_conteudo(self) -> None:
+        """**2026-12-08.** Na mesma máquina o checkout principal mede com o Stockfish 19 e um
+        worktree com o do SCID; os dois se chamam `stockfish*.exe`, e só o conteúdo os separa."""
+        with tempfile.TemporaryDirectory() as tmp:
+            binario = Path(tmp) / "stockfish.exe"
+            binario.write_bytes(b"motor")
+            with patch("chess_diagram_ocr.estipulacao.caminho_do_motor", return_value=binario):
+                impressao = measurement_fingerprint()["engine"]
+        self.assertEqual(impressao["file"], "stockfish.exe")
+        self.assertEqual(len(impressao["sha256"]), 16)
+        with patch("chess_diagram_ocr.estipulacao.caminho_do_motor", return_value=None):
+            self.assertIsNone(measurement_fingerprint()["engine"], "sem motor a chave sai nula, e não some")
+
+    def test_todo_relatorio_corrente_declara_o_motor_da_estipulacao(self) -> None:
+        """**2026-12-08.** O motor que confere mate em 3+ muda o número: sem ele a conferência fica
+        «não verificada». O relatório corrente diz com que motor mediu, ou diz `null`."""
+        faltando = []
+        for nome, por_que in sorted(RELATORIOS_CORRENTES.items()):
+            caminho = RAIZ / "docs" / "metrics" / nome
+            if not caminho.exists():
+                continue
+            impressao = json.loads(caminho.read_text(encoding="utf-8")).get("measured_with")
+            if not isinstance(impressao, dict) or "engine" not in impressao:
+                faltando.append(f"{nome}: citado como corrente ({por_que}) e não diz com que motor mediu")
+
+        self.assertEqual(faltando, [], "Remeça com `cvoff-field --json`, que grava o motor.")
 
     def test_todo_relatorio_corrente_declara_com_que_codigo_mediu(self) -> None:
         """**O critério de aceite.** Sem isto, o relatório publica a impressão e ninguém olha --
