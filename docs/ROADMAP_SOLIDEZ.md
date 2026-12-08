@@ -113,7 +113,9 @@ parte deles. O roadmap remove a premissa em vez de consertar cada ator.
    português (`"trocas diferentes"`, `"falta o rei"`). Reescrever a frase zera o contador. **Remoção:**
    campo tipado ou enum no resultado (S-835).
 5. **"O relógio decide."** A decodificação restrita para em 0,5 s de relógio, então a mesma probabilidade
-   pode sair em FEN diferente numa máquina carregada. **Remoção:** orçamento em expansões (S-834).
+   pode sair em FEN diferente numa máquina carregada. **Remoção:** orçamento em expansões (S-834). A
+   conferência de estipulação tinha o mesmo vício com o Stockfish (3 s, e uma tabela que durava o processo) e
+   saiu do mesmo jeito em 2026-12-08: orçamento em nós, na continuação da S-834.
 6. **"Quem chama sabe."** Não há borda de exceção no processo Qt, e em PyQt6 exceção em slot é `qFatal`: a
    janela some sem log. O projeto pôs `try` slot por slot. O mesmo vale para o processo de trabalho que
    isola o MuPDF: duas quedas e a página perigosa passa a rodar dentro da janela. **Remoção:** um
