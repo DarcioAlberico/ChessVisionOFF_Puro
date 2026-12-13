@@ -37,7 +37,7 @@ from typing import Literal, Protocol
 
 import numpy as np
 
-from .boxes import Caixa
+from .boxes import CAIXA_CURTA, VAO_MAXIMO_DO_PINGO, Caixa, altura_de_letra
 
 logger = logging.getLogger(__name__)
 
@@ -189,9 +189,167 @@ def separar(
     return saida
 
 
+LETRAS_DE_PINGO = frozenset("ijíìîïĳ")
+"""O que o classificador tem de ler no pedaço da haste, com o pingo, para o corte de `cortar_pelo_pingo` valer."""
+
+FAIXA_DA_HASTE = (0.15, 0.85)
+"""Que fatia da altura de x, contada da linha de base, mede a haste em `cortar_pelo_pingo`.
+
+**O pé fica de fora porque é ele que cola**: no `Excelling` a serifa do `h` encosta na do `i` na linha de base, e
+acima dela a coluna entre os dois está vazia. O topo fica de fora pelo mesmo motivo do outro lado (o braço do `h`)."""
+
+HASTE_CHEIA = 0.8
+"""Que fração da faixa uma coluna tem de ter de tinta para ser haste."""
+
+
+def _apertar(binaria: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> Caixa | None:
+    """A caixa justa à tinta dentro do retângulo, ou `None` se não houver tinta."""
+    recorte = binaria[y1:y2, x1:x2]
+    ys, xs = np.nonzero(recorte)
+    if not len(xs):
+        return None
+    return Caixa(x1 + int(xs.min()), y1 + int(ys.min()), x1 + int(xs.max()) + 1, y1 + int(ys.max()) + 1)
+
+
+def cortar_pelo_pingo(
+    binaria: np.ndarray,
+    caixas: Sequence[Caixa],
+    *,
+    escala: int,
+    ler: Callable[[Sequence[Caixa]], list[tuple[str, float]]],
+) -> list[Caixa]:
+    """O `i` colado à letra vizinha pela serifa, separado no ponto que o pingo dele aponta.
+
+    **O pingo é a prova de que há um `i` ali, e diz onde** (2026-12-13). No `Excelling at Chess Calculation` a
+    serifa cola o `i` ao vizinho -- `hi`, `di`, `il` saem num contorno só, 30-34 px de largura contra 20 de altura
+    de x. O pingo cai **dentro** da caixa colada (o `h` tem haste alta), `unir_pingos` não o vê como pingo de
+    ninguém, o classificador lê o par como `h`, e o pingo sai apóstrofo: `this` vira `th's`, `White` `Wh'te`,
+    `did` `d'd` -- 140 palavras em 13 folhas medidas. `separar` não ajuda: a caixa não passa de
+    `LARGURA_SUSPEITA`, e o vale dele é de uma coluna só.
+
+    Para cada pingo solto sobre uma caixa mais larga que uma haste: acha a haste sob o pingo na faixa do meio da
+    altura de x (`FAIXA_DA_HASTE`, sem o pé que cola), corta no vale de cada lado em que sobra letra, e junta o
+    pingo ao pedaço do meio. **O árbitro é o próprio classificador, e a pergunta é estreita**: o pedaço com o
+    pingo tem de ser lido como `i` ou `j` (`LETRAS_DE_PINGO`). Sem isso nada muda.
+    """
+    if not caixas or escala <= 0:
+        return list(caixas)
+    lista = list(caixas)
+    mediana = altura_de_letra(lista, escala=escala)
+    piso_de_letra = CAIXA_CURTA * mediana
+    vao_maximo = VAO_MAXIMO_DO_PINGO * mediana
+    pingos = [
+        i for i, c in enumerate(lista) if c.altura < piso_de_letra and c.altura <= 0.5 * mediana and c.largura <= 0.5 * mediana
+    ]
+    trocas: dict[int, list[Caixa]] = {}
+    usados: set[int] = set()
+    for i_pingo in pingos:
+        pingo = lista[i_pingo]
+        centro = (pingo.x1 + pingo.x2) // 2
+        for i_base, base in enumerate(lista):
+            if i_base in trocas or base.altura < piso_de_letra or base.largura < 0.7 * mediana:
+                continue
+            if not base.x1 <= centro < base.x2:
+                continue
+            # O pingo fica logo acima da altura de x da base -- e não na linha de base de outra linha, que é
+            # onde a vírgula e o ponto final da linha de cima caem.
+            if not (base.y2 - mediana - vao_maximo <= pingo.y2 <= base.y2 - 0.5 * mediana):
+                continue
+            if _apoiado_numa_linha(pingo, lista, mediana, piso_de_letra):
+                break
+            pedacos = _pedacos_pelo_pingo(binaria, base, pingo, mediana)
+            if pedacos is None:
+                continue
+            meio = pedacos[1]
+            lido = ler([meio])
+            if not lido or lido[0][0] not in LETRAS_DE_PINGO:
+                continue
+            trocas[i_base] = [p for p in pedacos if p is not None]
+            usados.add(i_pingo)
+            break
+    if not trocas:
+        return lista
+    saida: list[Caixa] = []
+    for i, caixa in enumerate(lista):
+        if i in usados:
+            continue
+        saida.extend(trocas.get(i, [caixa]))
+    return saida
+
+
+def _apoiado_numa_linha(pingo: Caixa, caixas: Sequence[Caixa], mediana: int, piso_de_letra: float) -> bool:
+    """O ponto tem letra ao lado com o pé na altura dele? Então é pontuação na linha de base, e não pingo.
+
+    O pingo do `i` flutua: a letra mais próxima dele na linha termina meia altura de x abaixo. O ponto final e a
+    vírgula pousam onde a letra vizinha pousa.
+    """
+    perto = 0.6 * mediana
+    for c in caixas:
+        if c.altura < piso_de_letra or c.x1 > pingo.x2 + perto or c.x2 < pingo.x1 - perto:
+            continue
+        if pingo.y1 - 0.15 * mediana <= c.y2 <= pingo.y2 + 0.3 * mediana:
+            return True
+    return False
+
+
+def _pedacos_pelo_pingo(
+    binaria: np.ndarray, base: Caixa, pingo: Caixa, mediana: int
+) -> tuple[Caixa | None, Caixa, Caixa | None] | None:
+    """`(esquerda, haste com o pingo, direita)`, ou `None` quando não há haste sob o pingo ou nada a cortar."""
+    baixo = base.y2 - int(round(FAIXA_DA_HASTE[0] * mediana))
+    alto = base.y2 - int(round(FAIXA_DA_HASTE[1] * mediana))
+    if baixo - alto < 3:
+        return None
+    faixa = binaria[alto:baixo, base.x1 : base.x2] > 0
+    coluna = faixa.sum(axis=0)
+    cheia = coluna >= HASTE_CHEIA * (baixo - alto)
+    centro = (pingo.x1 + pingo.x2) // 2 - base.x1
+    alcance = max(2, int(round(0.25 * mediana)))
+    perto = [x for x in range(max(0, centro - alcance), min(len(coluna), centro + alcance + 1)) if cheia[x]]
+    if not perto:
+        return None
+    x = min(perto, key=lambda c: abs(c - centro))
+    s1 = s2 = x
+    while s1 > 0 and cheia[s1 - 1]:
+        s1 -= 1
+    while s2 < len(coluna) - 1 and cheia[s2 + 1]:
+        s2 += 1
+    if s2 - s1 + 1 > 0.4 * mediana:
+        return None
+    sobra = 0.25 * mediana
+    vazio = 0.25 * (baixo - alto)
+
+    def vale(de: int, ate: int) -> int | None:
+        if ate <= de:
+            return None
+        trecho = coluna[de:ate]
+        minimo = int(trecho.min())
+        if minimo > vazio:
+            return None
+        zeros = [de + k for k, v in enumerate(trecho) if v == minimo]
+        return zeros[len(zeros) // 2]
+
+    corte_esq = vale(max(1, s1 - int(0.5 * mediana)), s1) if s1 >= sobra else None
+    corte_dir = vale(s2 + 1, min(len(coluna) - 1, s2 + 1 + int(0.5 * mediana))) if len(coluna) - 1 - s2 >= sobra else None
+    if corte_esq is None and corte_dir is None:
+        return None
+    x_esq = base.x1 + (corte_esq if corte_esq is not None else 0)
+    x_dir = base.x1 + (corte_dir + 1 if corte_dir is not None else len(coluna))
+    esquerda = _apertar(binaria, base.x1, base.y1, x_esq, base.y2) if corte_esq is not None else None
+    direita = _apertar(binaria, x_dir, base.y1, base.x2, base.y2) if corte_dir is not None else None
+    haste = _apertar(binaria, x_esq, base.y1, x_dir, base.y2)
+    if haste is None:
+        return None
+    meio = Caixa(min(haste.x1, pingo.x1), min(haste.y1, pingo.y1), max(haste.x2, pingo.x2), max(haste.y2, pingo.y2))
+    return esquerda, meio, direita
+
+
 __all__ = [
     "AUTO",
+    "FAIXA_DA_HASTE",
     "GANHO_MINIMO",
+    "HASTE_CHEIA",
+    "LETRAS_DE_PINGO",
     "Arbitro",
     "Classificador",
     "Eixo",
@@ -201,6 +359,7 @@ __all__ = [
     "PADRAO",
     "SEMPRE",
     "arbitro_de_confianca",
+    "cortar_pelo_pingo",
     "partir",
     "separar",
     "vale",

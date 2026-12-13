@@ -250,6 +250,23 @@ O que se oferecia a letras largas no Kmoch tinha 8 e 9 px sobre 23 (0,35-0,39) -
 alto --, e uni-lo apagava pontuação (`maakte,` -> `maakte`)."""
 
 
+def altura_de_letra(caixas: list[Caixa], *, escala: int) -> int:
+    """A mediana de altura das caixas, a régua de `unir_pingos` e de `colados.cortar_pelo_pingo`.
+
+    É a altura de x num texto corrido. Quando ela sai abaixo de `MEDIANA_QUEBRADA` escala, o cisco é maioria e
+    a conta é refeita sem ele (ver o comentário em `unir_pingos`). `1` para lista vazia.
+    """
+    alturas = sorted(c.altura for c in caixas)
+    if not alturas:
+        return 1
+    mediana = alturas[len(alturas) // 2] or 1
+    if escala and mediana < MEDIANA_QUEBRADA * escala:
+        sem_cisco = [a for a in alturas if a >= CISCO * escala]
+        if sem_cisco:
+            mediana = sem_cisco[len(sem_cisco) // 2]
+    return mediana
+
+
 def unir_pingos(
     caixas: list[Caixa], *, escala: int, binaria: np.ndarray | None = None
 ) -> list[Caixa]:
@@ -300,12 +317,7 @@ def unir_pingos(
     # pingo do `i` (5-7 px) passa a contar como letra -- `simple` saía `s1'mp1e`. Só aí a conta é refeita sem o
     # que mede menos de `CISCO` escala; a escala **filtra** a população, e não substitui a mediana. Ver
     # `MEDIANA_QUEBRADA` para o porquê de não filtrar sempre.
-    alturas = sorted(c.altura for c in caixas)
-    mediana = alturas[len(alturas) // 2] or 1
-    if escala and mediana < MEDIANA_QUEBRADA * escala:
-        sem_cisco = [a for a in alturas if a >= CISCO * escala]
-        if sem_cisco:
-            mediana = sem_cisco[len(sem_cisco) // 2]
+    mediana = altura_de_letra(caixas, escala=escala)
     piso_de_letra = CAIXA_CURTA * mediana
     vao_maximo = VAO_MAXIMO_DO_PINGO * mediana
 
@@ -428,6 +440,7 @@ def excluir_diagramas(
 
 
 __all__ = [
+    "altura_de_letra",
     "CAIXA_CURTA",
     "FRACAO_MAXIMA_DE_CARACTERE",
     "MARGEM_DIAGRAMA",
