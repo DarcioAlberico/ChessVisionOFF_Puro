@@ -65,6 +65,9 @@ AMBIGUAS = "cosuvwxz"
 a minúscula tem haste que sobe ou desce, e isso muda a forma o bastante para o modelo. As oito
 daqui não têm nenhuma diferença de desenho em fonte de texto comum."""
 
+COM_PINGO = frozenset("ijíìîïĳ")
+"""Letras que o pingo deixa da altura de uma ascendente, e que por isso ficam fora da x-height de `decidir`."""
+
 CORTE_DE_CAIXA = 1.25
 """Acima de tantas x-heights, a caixa é alta. Medido em 1.026 casos: separa 99,4%.
 
@@ -141,7 +144,15 @@ def decidir(
         return []
     if pares is None:
         pares = pares_de_caixa(idx_to_char)
-    xh = x_height(alturas)
+    # **O `i` e o `j` não votam na x-height** (2026-12-13): com o pingo eles têm a altura de uma ascendente, e
+    # cada `i` colado que `colados.cortar_pelo_pingo` devolve troca um pingo baixo por uma caixa alta. Numa
+    # linha com vários, a mediana subia e o `W` maiúsculo virava `w` (`What` -> `what` no `Excelling`).
+    sem_pingo = [
+        a
+        for linha, a in enumerate(alturas)
+        if linha < probs.shape[0] and idx_to_char[int(probs[linha].argmax())] not in COM_PINGO
+    ]
+    xh = x_height(sem_pingo or alturas)
 
     saida: list[tuple[str, float]] = []
     for linha in range(probs.shape[0]):
