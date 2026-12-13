@@ -600,6 +600,7 @@ class _Classificacao:
     caixa_alta: bool
     passos: tuple[PassoDoGlifo, ...]
     juntar_lance: bool
+    espaco_italico: bool = False
 
 
 def _classificar(
@@ -637,10 +638,19 @@ def _em_bloco(classificacao: _Classificacao, grupo: Sequence[_boxes.Caixa], lido
     return [(item.caractere, item.confianca) for item in casados]
 
 
-def _texto_de(classificacao: _Classificacao, grupo: Sequence[_boxes.Caixa], lidos: Lidos) -> str:
+def _texto_de(
+    classificacao: _Classificacao, grupo: Sequence[_boxes.Caixa], lidos: Lidos, pendor: bool | None = None
+) -> str:
     from .linhas import texto_da_linha
 
-    texto = _colapsar_espaco(texto_da_linha(grupo, [char for char, _ in lidos]))
+    # **Na linha itálica o vão se mede também na tinta endireitada**: a cauda do `p` entra debaixo do `n`, e o
+    # retângulo reto perdia o espaço de `on page`. Ver `linhas.VAO_ENDIREITADO`.
+    endireitados = None
+    if pendor is True and classificacao.espaco_italico:
+        inclinacao = _italico.inclinacao_da_linha(classificacao.binaria, grupo)
+        if inclinacao is not None:
+            endireitados = _italico.extremos_endireitados(classificacao.binaria, grupo, inclinacao)
+    texto = _colapsar_espaco(texto_da_linha(grupo, [char for char, _ in lidos], endireitados=endireitados))
     # **Só a notação separa `1 5` de `In 1968`**, e a geometria não: os dois vãos têm o mesmo tamanho. Ver
     # `text/notacao.py`, que traz a medição.
     return _notacao.juntar_numero_de_lance(texto) if classificacao.juntar_lance else texto
@@ -667,7 +677,7 @@ def _cru_do_grupo(
     if not lidos:
         return None
     lidos = _em_bloco(classificacao, grupo, lidos)
-    texto = _texto_de(classificacao, grupo, lidos)
+    texto = _texto_de(classificacao, grupo, lidos, pendor)
     if not texto:
         return None
     return _Cru(
@@ -731,7 +741,8 @@ def linhas_do_glifo(
     `italico` troca `/` por `l` em linha inclinada: em itálico o `l` é um traço pendido, que é o
     desenho do `/`. Ligada, e o **controle importa mais que o ganho** -- `1/2-1/2` é resultado de
     partida, e o `/` legítimo é preservado porque a linha dele não é itálica. Ver
-    `text/italico.py`.
+    `text/italico.py`. A mesma chave liga o espaço medido na tinta endireitada da linha itálica
+    (`onpage` -> `on page`, ver `linhas.VAO_ENDIREITADO`): as duas são a correção da linha inclinada.
 
     `juntar_lance` junta o número de lance que a segmentação partiu (`1 5` -> `15`), e **só
     dentro de fatia de notação** -- `In 1968` fica. Aplica-se apenas ao caminho do **glifo**: a
@@ -775,6 +786,7 @@ def linhas_do_glifo(
         caixa_alta=opcoes.caixa_alta,
         passos=opcoes.passos(_dicionario.carregar() if opcoes.dicionario else frozenset()),
         juntar_lance=opcoes.juntar_lance,
+        espaco_italico=opcoes.italico,
     )
 
     # **O separador de colado** (S-186) parte um contorno que tem dois glifos, e o arbitro -- o proprio
