@@ -188,6 +188,17 @@ VAO_MAXIMO_DO_PINGO = 0.40
 **É o guarda contra o merge atravessar a linha de texto**, e ele tem cicatriz no projeto de
 origem (F3.11). Entre linhas o vão é de ~1 escala; dentro do glifo é uma fração dela."""
 
+CISCO = 0.25
+"""Abaixo de quantas escalas uma caixa fica fora da mediana de altura de `unir_pingos` -- quando ela quebrou."""
+
+MEDIANA_QUEBRADA = 0.4
+"""Mediana de altura, em escalas, abaixo da qual ela não é a altura de letra nenhuma e o cisco sai da conta.
+
+Medido (2026-12-13): nas folhas limpas a mediana fica em ~0,74 da escala (Aagaard 20/27, Dvoretsky 22/29); no
+`Simple Chess` sujo, em 0,13-0,22 (3/24, 5/23). **Filtrar sempre foi tentado e recusado**: numa folha de notação o
+ponto e a vírgula são fatia grande, e sem eles a mediana sobe da altura de x para a de maiúscula -- a minúscula
+vira caixa curta e se funde (`♘e4` -> `♘a`, `h6` -> `ha`), e a pontuação some no Kmoch, no Nunn e no Dvoretsky."""
+
 HASTE_ESTREITA = 2.0
 """Quantas vezes mais alta que larga uma base precisa ser para valer a correção de itálico.
 
@@ -283,8 +294,18 @@ def unir_pingos(
     # haste de um `i` minúsculo tem 18. Com `0,65 x 30 = 19,5` a própria haste conta como curta,
     # não sobra base com que unir, e o merge nunca dispara: medido em 2026-08-22, foi exatamente
     # este erro que deixou `Defensive` sair `Defens1.ve` mesmo com a função ligada.
+    #
+    # **Mas quando o cisco é maioria, ele não vota** (2026-12-13). Num scan sujo a maior parte das caixas é
+    # poeira: no `Simple Chess` (folhas 106 e 136) 45-63% delas têm até 4 px, a mediana cai para 3-5 px, e o
+    # pingo do `i` (5-7 px) passa a contar como letra -- `simple` saía `s1'mp1e`. Só aí a conta é refeita sem o
+    # que mede menos de `CISCO` escala; a escala **filtra** a população, e não substitui a mediana. Ver
+    # `MEDIANA_QUEBRADA` para o porquê de não filtrar sempre.
     alturas = sorted(c.altura for c in caixas)
     mediana = alturas[len(alturas) // 2] or 1
+    if escala and mediana < MEDIANA_QUEBRADA * escala:
+        sem_cisco = [a for a in alturas if a >= CISCO * escala]
+        if sem_cisco:
+            mediana = sem_cisco[len(sem_cisco) // 2]
     piso_de_letra = CAIXA_CURTA * mediana
     vao_maximo = VAO_MAXIMO_DO_PINGO * mediana
 

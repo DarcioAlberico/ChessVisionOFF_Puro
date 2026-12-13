@@ -344,6 +344,36 @@ class PingoDeItalicoTests(unittest.TestCase):
         self.assertEqual(0.0, boxes._inclinacao_da_haste(espelho, invertida))
 
 
+class CiscoNaoVotaTests(unittest.TestCase):
+    """Num scan sujo o cisco é a maioria das caixas, e puxava a mediana de altura para baixo (2026-12-13).
+
+    No `Simple Chess` 45-63% das caixas têm até 4 px: a mediana caía para 3-5 px, o pingo do `i` (5-7 px)
+    passava a contar como letra, e `simple` saía `s1'mp1e`. As medidas abaixo são as de lá: haste 11 x 22, pingo
+    6 x 6 a 3 px acima, escala 23.
+    """
+
+    def _folha(self, ciscos: int) -> list[Caixa]:
+        letras = [Caixa(200 + 20 * k, 100, 214 + 20 * k, 122) for k in range(6)]
+        haste = Caixa(100, 100, 111, 122)
+        pingo = Caixa(102, 91, 108, 97)
+        poeira = [Caixa(400 + 6 * k, 300, 402 + 6 * k, 303) for k in range(ciscos)]
+        return [haste, pingo, *letras, *poeira]
+
+    def test_com_mais_cisco_que_letra_o_pingo_ainda_se_une(self) -> None:
+        caixas = self._folha(ciscos=20)
+        unidas = unir_pingos(caixas, escala=23)
+        self.assertEqual(len(caixas) - 1, len(unidas), "o pingo ficou solto: o cisco puxou a mediana")
+        self.assertEqual(91, unidas[0].y1)
+
+    def test_sem_cisco_nada_muda(self) -> None:
+        caixas = self._folha(ciscos=0)
+        self.assertEqual(len(caixas) - 1, len(unir_pingos(caixas, escala=23)))
+
+    def test_folha_so_de_cisco_nao_quebra(self) -> None:
+        poeira = [Caixa(6 * k, 0, 6 * k + 2, 3) for k in range(5)]
+        self.assertEqual(5, len(unir_pingos(poeira, escala=23)))
+
+
 class ExclusaoTests(unittest.TestCase):
     def test_o_que_esta_dentro_do_diagrama_sai(self) -> None:
         caixas = [Caixa(10, 10, 20, 25), Caixa(100, 100, 112, 118)]
