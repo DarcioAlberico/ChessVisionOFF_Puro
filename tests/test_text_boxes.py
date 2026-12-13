@@ -289,6 +289,60 @@ class PingoDeItalicoTests(unittest.TestCase):
         unidas = unir_pingos([larga, vizinha, *self._outras()], escala=20, binaria=img)
         self.assertEqual(4, len(unidas))
 
+    def _haste_do_aagaard(self) -> tuple[np.ndarray, Caixa, Caixa]:
+        """A haste e o pingo nas medidas do *A Matter of Endgame Technique* (2026-12-13).
+
+        Haste de 13 px de altura e traço de 4, pendida 0,25: o retângulo dá 7 x 13 (1,86 < 2) e o
+        pingo de 3 x 3 pousa a 4 px acima com 1 px sobre o retângulo. `Solution` saía `Solut2'on`.
+        """
+        img = np.zeros((80, 80), np.uint8)
+        altura, base_y = 13, 30
+        for k in range(altura):
+            y = base_y + altura - 1 - k
+            x = 20 + int(round(k * 0.25))
+            img[y, x : x + 4] = 255
+        xs = np.nonzero(img.any(axis=0))[0]
+        haste = Caixa(int(xs[0]), base_y, int(xs[-1]) + 1, base_y + altura)
+        pingo = Caixa(haste.x2 - 1, base_y - 7, haste.x2 + 2, base_y - 4)
+        img[pingo.y1 : pingo.y2, pingo.x1 : pingo.x2] = 255
+        self.assertEqual((7, 13), (haste.largura, haste.altura), "o fixture mudou")
+        return img, haste, pingo
+
+    def test_a_haste_larga_so_pela_inclinacao_ainda_e_haste(self) -> None:
+        """A largura que conta é a do traço endireitado: 7 - 0,25 x 13 = 3,75, e 13 / 3,75 > 2."""
+        img, haste, pingo = self._haste_do_aagaard()
+        unidas = unir_pingos([haste, pingo, *self._outras()], escala=20, binaria=img)
+        self.assertEqual(3, len(unidas), "o pingo do i itálico continuou solto")
+        self.assertEqual(pingo.y1, unidas[0].y1)
+
+    def test_o_pingo_e_projetado_pelo_centro(self) -> None:
+        """Projetado pelo fundo, o pingo de 3 px andaria 1 px e pararia em 0,67 -- passa por pouco
+        aqui, e no livro parava em 0,51-0,53. Pelo centro anda 1,4 px: a sobreposição é ~0,8."""
+        from chess_diagram_ocr.text import boxes
+
+        img, haste, pingo = self._haste_do_aagaard()
+        inclinacao = boxes._inclinacao_da_haste(img, haste)
+        self.assertGreater(inclinacao, 0.15)
+        self.assertLessEqual(inclinacao, 1.0)
+
+    def test_a_marca_alta_nao_vira_pingo_da_haste_endireitada(self) -> None:
+        """Aspa e vírgula do alto têm 0,35-0,39 da letra (Kmoch); o pingo, a espessura do traço."""
+        img, haste, pingo = self._haste_do_aagaard()
+        img[pingo.y1 : pingo.y2, pingo.x1 : pingo.x2] = 0
+        marca = Caixa(pingo.x1, haste.y1 - 9, pingo.x2, haste.y1 - 4)  # 5 px: 0,38 da haste
+        img[marca.y1 : marca.y2, marca.x1 : marca.x2] = 255
+        self.assertEqual(4, len(unir_pingos([haste, marca, *self._outras()], escala=20, binaria=img)))
+
+    def test_inclinacao_para_a_esquerda_nao_aprova_haste(self) -> None:
+        """A haste espelhada pende para a esquerda: não é itálico, e o retângulo largo a reprova."""
+        from chess_diagram_ocr.text import boxes
+
+        img, haste, _ = self._haste_do_aagaard()
+        espelho = img[:, ::-1].copy()
+        largura = img.shape[1]
+        invertida = Caixa(largura - haste.x2, haste.y1, largura - haste.x1, haste.y2)
+        self.assertEqual(0.0, boxes._inclinacao_da_haste(espelho, invertida))
+
 
 class ExclusaoTests(unittest.TestCase):
     def test_o_que_esta_dentro_do_diagrama_sai(self) -> None:

@@ -193,7 +193,12 @@ HASTE_ESTREITA = 2.0
 
 **Só um traço carrega pingo.** `i` e `j` são haste (medido: 6 x 17 px numa página a 220 dpi); `a`
 e `e` são largos e o que pousa sobre eles é acento, não pingo. Restringir a correção à haste é o
-que a mantém longe do resto -- e do ponto final, cuja base costuma ser letra larga."""
+que a mantém longe do resto -- e do ponto final, cuja base costuma ser letra larga.
+
+**A largura que conta é a do traço endireitado** (2026-12-13): o retângulo de uma haste inclinada é
+mais largo que o traço por `inclinação x altura`. No *A Matter of Endgame Technique* a haste do `i`
+itálico mede 7 x 13 px (1,86 < 2) com inclinação 0,18: o traço tem 4,7 px, e era a própria
+inclinação que a reprovava como haste -- `Solution` saía `Solut2'on`. Endireitada, 2,79."""
 
 
 def _inclinacao_da_haste(binaria: np.ndarray | None, base: Caixa) -> float:
@@ -201,12 +206,37 @@ def _inclinacao_da_haste(binaria: np.ndarray | None, base: Caixa) -> float:
 
     Zero é "não corrige", e é o caminho normal: sem `binaria` (a maioria dos chamadores) e em
     qualquer base que não seja estreita, o deslocamento some e `unir_pingos` decide como sempre.
+
+    Estreita **depois de endireitada** (ver `HASTE_ESTREITA`), e a inclinação sai limitada a [-1, 1]:
+    é o limite que a janela horizontal de `unir_pingos` supõe, e itálico de livro fica em 0,1-0,3.
     """
-    if binaria is None or base.altura < HASTE_ESTREITA * base.largura:
+    if binaria is None or base.altura <= 0:
         return 0.0
     from .italico import inclinacao_do_box
 
-    return inclinacao_do_box(binaria, base) or 0.0
+    inclinacao = inclinacao_do_box(binaria, base) or 0.0
+    if not _so_endireitada_e_haste(base):
+        return max(-1.0, min(1.0, inclinacao))
+    # Reprovada pelo retângulo, só a inclinação **do itálico** a aprova: para a direita, e
+    # explicando a largura. Inclinação negativa numa letra larga é ruído de forma (medido no Kmoch:
+    # -0,26 e -0,30 em letras de 16 x 23), e não traço pendido.
+    largura_do_traco = base.largura - inclinacao * base.altura
+    if inclinacao <= 0 or base.altura < HASTE_ESTREITA * largura_do_traco:
+        return 0.0
+    return min(1.0, inclinacao)
+
+
+def _so_endireitada_e_haste(base: Caixa) -> bool:
+    """A base que o retângulo reprova como haste, e que só a largura endireitada pode aprovar."""
+    return base.altura < HASTE_ESTREITA * base.largura
+
+
+PINGO_DA_HASTE_ENDIREITADA = 1 / 3
+"""Altura máxima do pingo, em alturas da base, quando a base só é haste depois de endireitada.
+
+O pingo do `i` tem a espessura do traço: no Aagaard, 3 e 4 px sobre hastes de 13 e 14 (0,21-0,29).
+O que se oferecia a letras largas no Kmoch tinha 8 e 9 px sobre 23 (0,35-0,39) -- aspa, vírgula do
+alto --, e uni-lo apagava pontuação (`maakte,` -> `maakte`)."""
 
 
 def unir_pingos(
@@ -305,20 +335,24 @@ def unir_pingos(
             if not 0 <= vao <= melhor_vao:
                 continue
             # **E a base tem de estar ao alcance na horizontal.** O deslocamento do itálico é
-            # `inclinacao × vao`, e a inclinação é limitada por construção: `pendor` vive em
-            # [-1, 1] (é uma diferença de centroides dividida pela largura) e `HASTE_ESTREITA`
-            # garante `largura/altura <= 0,5`, então `|inclinacao| <= 2 · 1 · 0,5 = 1`. Com isso o
-            # pingo nunca se desloca mais que `vao_maximo`, e uma base além dessa folga não pode
-            # sobrepô-lo -- é recusa por aritmética, e não por heurística.
-            if base.x1 > caixa.x2 + vao_maximo or base.x2 < caixa.x1 - vao_maximo:
+            # `inclinacao × (vao + meia altura do pingo)`, e `_inclinacao_da_haste` limita a
+            # inclinação a [-1, 1]. Com isso o pingo nunca se desloca mais que `vao_maximo` mais a
+            # meia altura dele, e uma base além dessa folga não pode sobrepô-lo -- é recusa por
+            # aritmética, e não por heurística.
+            alcance = vao_maximo + caixa.altura / 2
+            if base.x1 > caixa.x2 + alcance or base.x2 < caixa.x1 - alcance:
                 continue
             if outro not in inclinacoes:
                 inclinacoes[outro] = _inclinacao_da_haste(binaria, base)
             # **Só o pingo acima da haste é projetado**, e o sinal é o do itálico: o topo pende à
             # direita, então o pingo volta para a esquerda pelo tanto que a inclinação o levou.
+            # **A altura é a do centro do pingo**, e não a do fundo: é lá que ele está. Com o fundo,
+            # o pingo de 3 px do Aagaard andava ~0,6 px e parava em 0,51-0,53 contra os 0,55.
             deslocamento = (
-                -inclinacoes[outro] * (base.y1 - caixa.y2) if caixa.y2 <= base.y1 else 0.0
+                -inclinacoes[outro] * (base.y1 - (caixa.y1 + caixa.y2) / 2) if caixa.y2 <= base.y1 else 0.0
             )
+            if _so_endireitada_e_haste(base) and caixa.altura > PINGO_DA_HASTE_ENDIREITADA * base.altura:
+                deslocamento = 0.0
             if sobreposicao(caixa, base, deslocamento=deslocamento) < SOBREPOSICAO_MINIMA:
                 continue
             melhor, melhor_vao = outro, vao
