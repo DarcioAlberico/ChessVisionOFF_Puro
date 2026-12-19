@@ -784,10 +784,21 @@ def _titulo_avulso(formato: Formato, texto: str) -> str:
 
 
 def _titulos_inteiros(marcadas: Iterable[tuple[str, str, bool]], formato: Formato) -> list[tuple[str, str]]:
-    """As partes com as corridas vizinhas de um mesmo título numa só. A terceira coluna diz se a parte é de título."""
+    """As partes com as corridas vizinhas de um mesmo título numa só. A terceira coluna diz se a parte é de título.
+
+    O título acaba na quebra de linha, como em `rico.titulos`: dois seguidos continuam dois.
+    """
     marcar = getattr(formato, "titulo", None)
     partes: list[tuple[str, str]] = []
-    for (alinhamento, e_titulo), vizinhas in groupby(marcadas, key=lambda parte: (parte[0], parte[2])):
+    quebras = 0
+
+    def mesmo_titulo(parte: tuple[str, str, bool]) -> tuple[str, bool, int]:
+        nonlocal quebras
+        chave = (parte[0], parte[2], quebras)
+        quebras += parte[1].endswith("\n")
+        return chave
+
+    for (alinhamento, e_titulo, _quebras), vizinhas in groupby(marcadas, key=mesmo_titulo):
         pedacos = [pedaco for _alinhamento, pedaco, _e_titulo in vizinhas]
         if e_titulo and marcar is not None and any(pedaco.strip() for pedaco in pedacos):
             pedacos = [marcar("".join(pedacos))]

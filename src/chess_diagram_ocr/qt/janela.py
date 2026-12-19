@@ -535,14 +535,12 @@ class JanelaPrincipal(QMainWindow):
         nada quando invocado pela paleta seria o mesmo defeito que a conta do catálogo veio
         fechar: dono chamável, efeito nenhum.
         """
-        aberto = self._pdf.name if self._pdf is not None else ""
-        recentes = [(nome, abrir) for nome, abrir in self._livros_recentes() if nome != aberto]
-        if not recentes:
+        anterior = next((c for c in self._estado.recentes() if not livros.mesmo_livro(c, self._pdf)), None)
+        if anterior is None:
             self._dizer("Nenhum livro recente: abra um PDF pela primeira vez.")
             return
-        nome, abrir = recentes[0]
-        abrir()
-        self._dizer(f"Aberto o mais recente: {nome}.")
+        self.abrir_pdf(Path(anterior))
+        self._dizer(f"Aberto o mais recente: {Path(anterior).name}.")
 
     def showEvent(self, a0: Any) -> None:  # noqa: N802 - assinatura do Qt
         """Põe o divisor onde ele estava, **na primeira vez que a janela aparece** (S-156).
@@ -1064,8 +1062,7 @@ class JanelaPrincipal(QMainWindow):
             self._estado.remember_page(self._pdf, pagina)
             self._gravar_em_breve()
         self.painel.restaurar_pagina(pagina)
-        if self.painel.modelo.page_key == (self._chave_do_documento(), pagina):
-            self._itens = list(self.painel.modelo.items)  # senão o clique numa caixa lia a página de novo
+        self._itens = self.painel.lidos_da_pagina(pagina)  # senão o clique numa caixa lia a página de novo
         guardadas = self._caixas_por_pagina.get(self._chave_do_documento(), pagina, self._parametros())
         self._publicar_caixas(guardadas)
         # A galeria acompanha a página, e ela mesma ignora o aviso quando foi ela quem pediu a

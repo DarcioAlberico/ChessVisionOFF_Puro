@@ -261,6 +261,13 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn("# Capitulo *tres* final", exportacao.exportar(doc, exportacao.Markdown()).conteudo)
         self.assertIn("<h2>Capitulo <em>tres</em> final</h2>", exportacao.exportar(doc, exportacao.Html()).conteudo)
 
+    def test_dois_titulos_seguidos_sao_dois_titulos(self) -> None:
+        """Só as corridas de um mesmo título se juntam: a quebra de linha entre elas o termina."""
+        titulo = rico.Atributos(estilo="titulo")
+        doc = rico.DocumentoRico(corridas=tuple(rico.Corrida(t, titulo) for t in ("Parte 1\n\n", "Capitulo ", "dois\n")))
+        self.assertIn("# Parte 1\n\n# Capitulo dois", exportacao.exportar(doc, exportacao.Markdown()).conteudo)
+        self.assertEqual(2, exportacao.exportar(doc, exportacao.Html()).conteudo.count("<h2>"))
+
     def test_a_imagem_de_nome_com_espaco_e_imagem(self) -> None:
         """48 dos 62 livros do acervo têm espaço no nome, e o recorte leva o nome do livro."""
         doc = rico.de_pagina(_pagina(BlocoDeDiagrama(indice=0, bbox=(0.0, 0.0, 90.0, 90.0))))

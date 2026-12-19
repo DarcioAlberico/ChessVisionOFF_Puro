@@ -514,6 +514,14 @@ class DiagramEditorModel:
         return any(unsaved_hand_edit(item, fen, side) for item, fen, side in zip(
             self.items, self.fen_edits, self.side_edits, strict=False))
 
+    def por_gravar_da_pessoa(self) -> bool:
+        """Como `has_unsaved_hand_edits`, sem o que a Net, a segunda opinião ou o PGN do livro puseram: isso
+        uma releitura põe de novo."""
+        return any(
+            (item.edited_by_hand or item.side_to_move_source == "manual") and unsaved_hand_edit(item, fen, side)
+            for item, fen, side in zip(self.items, self.fen_edits, self.side_edits, strict=False)
+        )
+
     def hand_edited_indices(self) -> frozenset[int]:
         """Os diagramas cuja posição na tela difere da leitura (OCR_UI passo 13).
 

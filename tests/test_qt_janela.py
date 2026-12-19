@@ -2367,6 +2367,15 @@ class CorrecoesNaoGravadasTests(_JanelaComLivro):
             janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
         self.assertEqual(self._diagrama(0).placement, janela.painel.modelo.fen_at(0))
 
+    def test_reler_a_pagina_que_so_o_livro_ou_outro_leitor_mudou_nao_pergunta(self) -> None:
+        """Com PGN associado quase todo diagrama adota a posição dele: a pergunta falaria de correção que ninguém fez."""
+        janela = self.janela()
+        janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
+        janela.painel.modelo.mark_from_book(0, self._corrigida(), "w", note="5.dxc5")
+        with self._pergunta(False) as pergunta:
+            janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
+        pergunta.assert_not_called()
+
     def test_a_amostra_corrigida_e_nao_gravada_pergunta_em_toda_saida(self) -> None:
         """Ela não vai ao cache de página nenhuma: o que a tirasse da tela a perdia calado."""
         janela = self.janela()
@@ -2395,6 +2404,12 @@ class CorrecoesNaoGravadasTests(_JanelaComLivro):
             self.app.processEvents()
             self._esperar_o_detector(janela)
         self.assertEqual("a.png", janela.painel.modelo.editing_sample)
+        # A página já lida continua lida: o clique traz os diagramas dela (perguntando), e não roda o OCR de novo.
+        with self._pergunta(True), mock.patch.object(janela, "ler_pagina") as leitura:
+            janela._clicou_na_caixa(0)
+            janela._ler_a_caixa_clicada()
+        leitura.assert_not_called()
+        self.assertEqual((str(self.livro), 0), janela.painel.modelo.page_key)
 
     def test_a_marca_impressa_por_gravar_conta_como_trabalho(self) -> None:
         """Até o Salvar a marca só existe na memória, presa ao diagrama: fechar a perdia sem pergunta."""
@@ -2468,7 +2483,8 @@ class CorrecoesNaoGravadasTests(_JanelaComLivro):
 
     def test_abrir_o_mais_recente_abre_o_livro_anterior_e_nao_o_que_ja_esta_aberto(self) -> None:
         janela = self.janela()
-        outro = _livro(self.pasta, "outro.pdf")
+        (self.pasta / "sub").mkdir()
+        outro = _livro(self.pasta / "sub", self.livro.name)  # o mesmo nome em outra pasta é outro livro
         janela.abrir_pdf(outro)
         self.app.processEvents()
         with mock.patch.object(janela, "abrir_pdf") as abriu:

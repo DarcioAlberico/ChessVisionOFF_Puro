@@ -798,11 +798,18 @@ class PainelDeResultado(QWidget):
         A página lida vai ao cache ao ser deixada, e de lá volta. O recorte de área, o item da fila e a
         amostra do dataset não são de página nenhuma; e a página `chave`, relida, é trocada por si mesma.
         """
-        return self.paginas.tem_trabalho(self.modelo) and self.modelo.page_key in (None, chave)
+        if self.modelo.page_key not in (None, chave):
+            return False
+        return self.modelo.por_gravar_da_pessoa() or any(map(self.anotacoes.por_gravar, self.modelo.items))
 
     def pode_trocar(self, chave: tuple[str, int] | None = None) -> bool:
         """Pergunta antes de perder (`perde_ao_trocar`). `False`: a pessoa quer ficar com o que está aberto."""
         return not self.perde_ao_trocar(chave) or dialogos.perguntar_substituir(self)
+
+    def lidos_da_pagina(self, pagina: int) -> list[RecognizedDiagram]:
+        """Os diagramas já lidos dessa página, esteja ela no editor ou só guardada."""
+        guardado = self.paginas.get(self._documento(), pagina, self._parametros())
+        return list(guardado.items) if guardado is not None else []
 
     def restaurar_pagina(self, pagina: int) -> None:
         """Traz de volta o reconhecimento daquela página, se houver, ao trocar de página.
