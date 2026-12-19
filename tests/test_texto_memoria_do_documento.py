@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import unittest
 
+from ambiente_de_teste import pasta_temporaria
+
 from chess_diagram_ocr.text import camada
 
 
@@ -167,11 +169,10 @@ class IdentidadeDoDocumentoTests(unittest.TestCase):
 
     def setUp(self) -> None:
         import os
-        import tempfile
 
         camada.esquecer_documentos()
         self.addCleanup(camada.esquecer_documentos)
-        pasta = tempfile.mkdtemp(prefix="cvoff-identidade-")
+        pasta = str(pasta_temporaria(self, prefixo="cvoff-identidade-"))
         os.mkdir(os.path.join(pasta, "pdf"))
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(pasta)
