@@ -12,10 +12,12 @@ inteira no projeto de origem:
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import cv2
 import numpy as np
 
+from chess_diagram_ocr.text import boxes
 from chess_diagram_ocr.text.binarizacao import binarize
 from chess_diagram_ocr.text.boxes import (
     CAIXA_CURTA,
@@ -26,6 +28,7 @@ from chess_diagram_ocr.text.boxes import (
     escala_de_texto,
     excluir_diagramas,
     unir_pingos,
+    unir_serifas,
 )
 
 
@@ -394,6 +397,50 @@ class ExclusaoTests(unittest.TestCase):
     def test_sem_diagrama_nada_muda(self) -> None:
         caixas = [Caixa(0, 0, 5, 8)]
         self.assertIs(caixas, excluir_diagramas(caixas, [], escala=10))
+
+
+class SerifaSoltaTests(unittest.TestCase):
+    """A serifa que o scan soltou do `s` está dentro do retângulo dele, e saía como letra: `isL` (2026-12-19).
+
+    Medidas do `Excelling at Chess Calculation`: o `s` de 14 x 19 px, a serifa de 8 x 7 no pé esquerdo, um
+    pixel abaixo dele.
+    """
+
+    S = Caixa(100, 50, 114, 69)
+    VIZINHAS = [Caixa(20 + 20 * k, 50, 36 + 20 * k, 70) for k in range(4)]
+
+    def _unir(self, letra: Caixa, pedaco: Caixa) -> list[Caixa]:
+        return unir_serifas([*self.VIZINHAS, letra, pedaco], escala=27)[len(self.VIZINHAS) :]
+
+    def test_a_serifa_do_s_volta_para_ele(self) -> None:
+        self.assertEqual([Caixa(100, 50, 114, 70)], self._unir(self.S, Caixa(100, 63, 108, 70)))
+
+    def test_o_defeito_volta_com_a_constante_desligada(self) -> None:
+        serifa = Caixa(100, 63, 108, 70)
+        with mock.patch.object(boxes, "SERIFA_SOLTA", False):
+            self.assertEqual([self.S, serifa], self._unir(self.S, serifa))
+
+    def test_o_ponto_sob_o_braco_do_r_fica(self) -> None:
+        # `draw.` e `orr.`: o ponto está inteiro dentro do retângulo da letra, mas na metade direita.
+        ponto = Caixa(107, 63, 113, 69)
+        self.assertEqual([self.S, ponto], self._unir(self.S, ponto))
+
+    def test_o_pingo_dentro_da_letra_alta_fica(self) -> None:
+        # É do `i` colado, e quem o resolve é `colados.cortar_pelo_pingo`.
+        alta, pingo = Caixa(100, 39, 130, 70), Caixa(102, 41, 107, 46)
+        self.assertEqual([alta, pingo], self._unir(alta, pingo))
+
+    def test_na_letra_alta_nem_o_pedaco_do_pe_se_une(self) -> None:
+        alta, pedaco = Caixa(100, 39, 130, 70), Caixa(102, 63, 109, 70)
+        self.assertEqual([alta, pedaco], self._unir(alta, pedaco))
+
+    def test_o_pedaco_no_alto_fica(self) -> None:
+        aspa = Caixa(101, 50, 106, 56)
+        self.assertEqual([self.S, aspa], self._unir(self.S, aspa))
+
+    def test_a_virgula_que_desce_da_linha_fica(self) -> None:
+        virgula = Caixa(101, 64, 106, 76)
+        self.assertEqual([self.S, virgula], self._unir(self.S, virgula))
 
 
 if __name__ == "__main__":  # pragma: no cover

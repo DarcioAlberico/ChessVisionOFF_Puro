@@ -171,7 +171,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `degradacao.py` | Escaneamento simulado de uma folha digital, sem mexer na geometria (S-704). |
 | `espacado.py` | O texto espaçado (*gesperrt*), que é ênfase e não são letras soltas (S-744). |
 | `fronteira.py` | O espaço que o vão entre as caixas não mostra, e o léxico como árbitro dele (S-732). |
-| `ligadura.py` | A ligadura sem o `1` a mais (S-733): `first` saía `fi1rst`, e `flee` saía `f1ee`. |
+| `ligadura.py` | A ligadura sem o `1` a mais (S-733): `first` saía `fi1rst`, `flee` saía `f1ee`, e `This`, `TThis`. |
 | `lingua.py` | A língua do livro: detectada pelas palavras funcionais das primeiras folhas lidas, e a escolhida à mão vence (S-723). |
 | `monitor_prosa.py` | O monitor da prosa sem referência: os sinais, o alarme que a medição deixou, e a folha-canário (S-763). |
 | `palavras_curtas.py` | As palavras curtas que o léxico não tem de propósito, para quem precisa delas (S-732, S-735). |

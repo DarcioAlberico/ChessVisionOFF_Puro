@@ -413,6 +413,57 @@ def unir_pingos(
     return [uniao.get(i, caixa) for i, caixa in enumerate(caixas) if i not in absorvido]
 
 
+SERIFA_SOLTA = True
+"""A reversão de `unir_serifas`."""
+
+BASE_BAIXA = 1.2
+"""Altura máxima da letra que `unir_serifas` completa, em alturas de letra. Na letra alta, o que está dentro do
+retângulo pode ser o pingo do `i` vizinho, e esse é de `colados.cortar_pelo_pingo`."""
+
+FRAGMENTO_MAXIMO = 0.6
+"""Lado máximo do pedaço, em alturas de letra. O maior visto tem 0,52: o bojo do `a` no Kmoch."""
+
+PE_DA_LETRA = 0.1
+"""A que distância do pé da letra o pedaço termina, em alturas de letra."""
+
+
+def unir_serifas(caixas: list[Caixa], *, escala: int) -> list[Caixa]:
+    """Devolve à letra baixa o pedaço do pé esquerdo que o scan soltou dela.
+
+    **O pedaço está dentro do retângulo da própria letra** (2026-12-19). No `Excelling at Chess Calculation` a
+    serifa de baixo do `s` é um contorno à parte, e saía como letra: `isL`, `wasL`, `firsLt`, `posLition`. Em 132
+    folhas de 12 livros, 234 caixas curtas moravam dentro de uma letra baixa, e no pé.
+
+    **O lado decide, e não a distância.** Os 218 da metade esquerda são serifa do `s` e bojo do `a`; entre os da
+    direita há ponto final de verdade, que o braço do `r` e do `w` cobre (`orr.`, `draw.`), e a distância à tinta
+    não os separa dos outros. Pontuação vem depois da letra, e por isso a da esquerda não pode ser.
+    """
+    if not SERIFA_SOLTA or not caixas or escala <= 0:
+        return caixas
+    altura = altura_de_letra(caixas, escala=escala)
+    curta = FRAGMENTO_MAXIMO * altura
+    letras = sorted(
+        (i for i, c in enumerate(caixas) if curta < c.altura <= BASE_BAIXA * altura), key=lambda i: caixas[i].y2
+    )
+    fins = [caixas[i].y2 for i in letras]
+    uniao: dict[int, Caixa] = {}
+    absorvidas: set[int] = set()
+    for indice, pedaco in enumerate(caixas):
+        if pedaco.altura > curta or pedaco.largura > curta:
+            continue
+        # 1 px de folga embaixo: a serifa solta desce um pixel abaixo do resto da letra.
+        perto = letras[bisect_left(fins, pedaco.y2 - 1) : bisect_right(fins, pedaco.y2 + PE_DA_LETRA * altura)]
+        for dona in perto:
+            letra = caixas[dona]
+            dentro = letra.x1 <= pedaco.x1 and pedaco.x2 <= letra.x2 and letra.y1 <= pedaco.y1
+            if dentro and pedaco.x1 + pedaco.x2 < letra.x1 + letra.x2:
+                atual = uniao.get(dona, letra)
+                uniao[dona] = Caixa(atual.x1, atual.y1, atual.x2, max(atual.y2, pedaco.y2))
+                absorvidas.add(indice)
+                break
+    return [uniao.get(i, c) for i, c in enumerate(caixas) if i not in absorvidas]
+
+
 def excluir_diagramas(
     caixas: list[Caixa],
     diagramas: list[tuple[float, float, float, float]],
@@ -441,11 +492,15 @@ def excluir_diagramas(
 
 __all__ = [
     "altura_de_letra",
+    "BASE_BAIXA",
     "CAIXA_CURTA",
     "FRACAO_MAXIMA_DE_CARACTERE",
+    "FRAGMENTO_MAXIMO",
     "MARGEM_DIAGRAMA",
     "MIN_AREA_GLIFO",
+    "PE_DA_LETRA",
     "PROPORCAO_MAXIMA",
+    "SERIFA_SOLTA",
     "SOBREPOSICAO_MINIMA",
     "VAO_MAXIMO_DO_PINGO",
     "Caixa",
@@ -453,4 +508,5 @@ __all__ = [
     "escala_de_texto",
     "excluir_diagramas",
     "unir_pingos",
+    "unir_serifas",
 ]

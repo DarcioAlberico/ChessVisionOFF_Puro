@@ -37,6 +37,13 @@ class LigaduraTests(unittest.TestCase):
     def test_a_haste_longe_fica(self) -> None:
         self.assertEqual(self._ler([("fi", 12, 28), ("1", 9, 20)], vao=20), ("fi1", 2))
 
+    def test_o_t_cortado_nao_conta_duas_vezes(self) -> None:
+        """`This` saía `TThis`: o braço do `T` ficou no pedaço do `h`, que o modelo lê `Th` (2026-12-19)."""
+        self.assertEqual(self._ler([("T", 22, 31), ("Th", 29, 30), ("i", 10, 30)], vao=0), ("Thi", 3))
+
+    def test_o_t_separado_da_ligadura_fica(self) -> None:
+        self.assertEqual(self._ler([("T", 22, 31), ("Th", 29, 30)], vao=6), ("TTh", 2))
+
     def test_f1_de_palavra_vira_fl(self) -> None:
         self.assertEqual(self._ler([("f1", 15, 28), ("e", 12, 20), ("e", 12, 20)]), ("flee", 3))
 
