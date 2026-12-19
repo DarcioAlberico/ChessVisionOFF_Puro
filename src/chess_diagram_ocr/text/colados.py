@@ -32,7 +32,7 @@ borda é o fim do próprio glifo, e cortar ali produz um pedaço vazio.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Literal, Protocol
 
 import numpy as np
@@ -399,7 +399,6 @@ def por_lexico(
     entram: a memória do projeto registra `pawns`->`paM(ns`, e `few` e `movem` iam pelo mesmo caminho. A
     maiúscula só vale na primeira posição da palavra: `moNIem` e `feNN` não são palavra de ninguém.
     """
-    from .caixa_alta import AMBIGUAS, caixa_pela_altura
     from .dicionario import palavras
     from .notacao import peso_de_notacao
     from .palavras_curtas import conhecida_ou_curta
@@ -411,50 +410,74 @@ def por_lexico(
     for inicio, fim in palavras(caixas, lidos):
         chars = [c for c, _ in lidos[inicio:fim]]
         palavra = "".join(chars)
-        nucleo = palavra.strip(".,;:!?()[]'\"")
-        if len(nucleo) < MIN_LETRAS_DO_EXAME or conhecida_ou_curta(palavra, lexico) or peso_de_notacao(palavra) > 0:
+        if conhecida_ou_curta(palavra, lexico) or peso_de_notacao(palavra) > 0:
             continue
-        if not any(c.isalpha() for c in nucleo):
-            continue
-        suspeitos = [
-            k
-            for k in range(inicio, fim)
-            if caixas[k].largura / xh >= LARGURA_DO_SUSPEITO
-            and caixas[k].largura / max(1, caixas[k].altura) >= PROPORCAO_DO_SUSPEITO
-            and chars[k - inicio] not in "wWvV"
-        ][:MAX_SUSPEITOS]
-        # O dígito só é perdoado na caixa que vai ser relida: `cof7ect` tem a classe `f7`, de lance, numa caixa
-        # larga que são dois glifos (`rr`). Fora dela, o dígito é tinta do livro, e a palavra não é palavra.
-        fora = [c for k, c in enumerate(chars, start=inicio) if k not in suspeitos]
-        if any(ch.isdigit() or ord(ch) >= 0x2190 for c in fora for ch in c):
-            continue
+        suspeitos = _suspeitos(chars, caixas[inicio:fim], xh)
         achadas: dict[str, tuple[int, str]] = {}
         for k in suspeitos:
-            corte = vale(binaria, caixas[k])
-            if corte is None:
-                continue
-            esquerda = _apertada(binaria, Caixa(caixas[k].x1, caixas[k].y1, corte, caixas[k].y2))
-            direita = _apertada(binaria, Caixa(corte, caixas[k].y1, caixas[k].x2, caixas[k].y2))
-            melhores = ler_pedacos([esquerda, direita])
-            if len(melhores) != 2:
-                continue
-            for ca, _ in melhores[0]:
-                for cb, _ in melhores[1]:
-                    if not (len(ca) == 1 and len(cb) == 1 and ca.isalpha() and cb.isalpha()):
-                        continue
-                    a = ca.lower() if ca.lower() in AMBIGUAS and not caixa_pela_altura(esquerda.altura, xh) else ca
-                    b = cb.lower() if cb.lower() in AMBIGUAS and not caixa_pela_altura(direita.altura, xh) else cb
-                    if b.isupper() or (a.isupper() and k != inicio):
-                        continue
-                    nova = "".join([*chars[: k - inicio], a + b, *chars[k - inicio + 1 :]])
-                    limpa = nova.strip(".,;:!?()[]'\"")
-                    longa = len(limpa) >= NOME_MINIMO_DO_CORTE and conhecida_ou_curta(nova, lexico)
-                    if longa or conhecida_ou_curta(nova, sem_nomes):
-                        achadas.setdefault(nova.casefold(), (k, a + b))
+            for par in _pares_de_letras(caixas[inicio + k], binaria, ler_pedacos, xh=xh, abre_a_palavra=k == 0):
+                nova = "".join([*chars[:k], par, *chars[k + 1 :]])
+                longa = len(nova.strip(PONTUACAO_DA_PALAVRA)) >= NOME_MINIMO_DO_CORTE
+                if (longa and conhecida_ou_curta(nova, lexico)) or conhecida_ou_curta(nova, sem_nomes):
+                    achadas.setdefault(nova.casefold(), (inicio + k, par))
         if len(achadas) == 1:
             k, par = next(iter(achadas.values()))
             saida[k] = (par, lidos[k][1])
     return saida
+
+
+PONTUACAO_DA_PALAVRA = ".,;:!?()[]'\""
+
+
+def _suspeitos(chars: Sequence[str], caixas: Sequence[Caixa], xh: float) -> list[int]:
+    """As posições da palavra em que a caixa é larga demais para uma letra. Vazio quando a palavra não se examina."""
+    nucleo = "".join(chars).strip(PONTUACAO_DA_PALAVRA)
+    if len(nucleo) < MIN_LETRAS_DO_EXAME or not any(c.isalpha() for c in nucleo):
+        return []
+    largas = [
+        k
+        for k, (c, caixa) in enumerate(zip(chars, caixas, strict=True))
+        if c not in "wWvV"
+        and caixa.largura / xh >= LARGURA_DO_SUSPEITO
+        and caixa.largura / max(1, caixa.altura) >= PROPORCAO_DO_SUSPEITO
+    ][:MAX_SUSPEITOS]
+    # O dígito só é perdoado na caixa que vai ser relida: `cof7ect` tem a classe `f7`, de lance, numa caixa
+    # larga que são dois glifos (`rr`). Fora dela, o dígito é tinta do livro, e a palavra não é palavra.
+    fora = "".join(c for k, c in enumerate(chars) if k not in largas)
+    return [] if any(ch.isdigit() or ord(ch) >= 0x2190 for ch in fora) else largas
+
+
+def _pares_de_letras(
+    caixa: Caixa,
+    binaria: np.ndarray,
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+    abre_a_palavra: bool,
+) -> Iterator[str]:
+    """As leituras da caixa partida no vale, em duas letras e na ordem de confiança: `rn`, `tu`. Só a que abre a palavra
+    pode ter maiúscula, e só na primeira letra."""
+    from .caixa_alta import AMBIGUAS, caixa_pela_altura
+
+    corte = vale(binaria, caixa)
+    if corte is None:
+        return
+    esquerda = _apertada(binaria, Caixa(caixa.x1, caixa.y1, corte, caixa.y2))
+    direita = _apertada(binaria, Caixa(corte, caixa.y1, caixa.x2, caixa.y2))
+    melhores = ler_pedacos([esquerda, direita])
+    if len(melhores) != 2:
+        return
+
+    def letras(lidas: Sequence[tuple[str, float]], pedaco: Caixa) -> list[str]:
+        alta = caixa_pela_altura(pedaco.altura, xh)
+        return [
+            c.lower() if c.lower() in AMBIGUAS and not alta else c for c, _ in lidas if len(c) == 1 and c.isalpha()
+        ]
+
+    for a in letras(melhores[0], esquerda):
+        for b in letras(melhores[1], direita):
+            if not b.isupper() and (abre_a_palavra or not a.isupper()):
+                yield a + b
 
 
 __all__ = [

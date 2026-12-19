@@ -162,7 +162,7 @@ from __future__ import annotations
 import logging
 import math
 import re as _re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
@@ -223,11 +223,14 @@ from .pagina import (
     BlocoDeDiagrama,
     BlocoDeTexto,
     Coluna,
+    Diagrama,
+    Elemento,
     LinhaLida,
     PaginaLida,
     Procedencia,
     menos_confiavel,
     remapear_com_valor,
+    sequencia_de_leitura,
     trechos_de_confianca,
     trechos_de_procedencia,
 )
@@ -1048,8 +1051,6 @@ def montar(
     `calha_de_linhas` -- e com os `quadros` da camada (`quadros.quadros_da_camada`, em pixels),
     que só esse caminho usa (S-583).
     """
-    from .pagina import Diagrama, sequencia_de_leitura
-
     if not cruas and not diagramas:
         return ()
 
@@ -1105,63 +1106,7 @@ def montar(
         todas.append(linha)
     metricas = _paragrafos.metricas_por_coluna(todas) if todas else {}
 
-    # Uma tira por **(região, coluna)**, preservando a ordem de leitura dentro dela. O diagrama
-    # fecha a tira corrente: é o que o põe **entre** os parágrafos, e não no fim da coluna (S-193).
-    #
-    # **A tira é (região, coluna) e não coluna** (S-507). Numa folha com bloco de largura inteira
-    # em cima, a coluna da esquerda e o bloco cairiam na mesma tira, e o parágrafo de abertura
-    # sairia colado no primeiro parágrafo da coluna. A ordem entre tiras é a ordem da chave, que é
-    # a ordem de leitura: região de cima primeiro, e coluna da esquerda dentro dela.
-    tiras: dict[tuple[int, int], list[list[_Cru] | Diagrama]] = {}
-    corrente: dict[tuple[int, int], list[_Cru]] = {}
-
-    def tira_de(caixa: _boxes.Caixa) -> tuple[int, int]:
-        """A tira de uma caixa: a que a linha já trouxe, ou a geometria para o diagrama."""
-        conhecida = de_tira.get(id(caixa))
-        return conhecida if conhecida is not None else _tira_da_caixa(caixa, regioes)
-
-    def fechar(chave: tuple[int, int]) -> None:
-        acumulado = corrente.pop(chave, None)
-        if acumulado:
-            tiras.setdefault(chave, []).append(acumulado)
-
-    for elemento in ordem:
-        if isinstance(elemento, Diagrama):
-            # **O diagrama que atravessa a calha quebra as duas colunas (S-354).** `tira_de`
-            # decide pelo **centro**, e o centro de um diagrama largo cai dentro da calha: a
-            # coluna saía por desempate de proximidade -- esquerda ou direita conforme um pixel --,
-            # e a tira da outra continuava aberta, juntando num parágrafo só o que está acima e o
-            # que está abaixo dele. `sequencia_de_leitura` já trata o transversal desde a S-193; o
-            # que se perdia era aqui, na remontagem por coluna.
-            #
-            # A coluna dele passa a ser a **primeira que ele cobre** *dentro da região dele*, que é
-            # determinística e é a que a leitura alcança antes.
-            i_regiao = _regioes.atribuir_regiao(elemento.caixa, regioes)
-            daqui = regioes[i_regiao].colunas if regioes else ()
-            atravessando = len(daqui) > 1 and _colunas.atravessa(elemento.caixa, daqui)
-            if atravessando:
-                for aberta in list(corrente):
-                    fechar(aberta)
-                chave = (
-                    i_regiao,
-                    next(
-                        (i for i, (x1, x2) in enumerate(daqui)
-                         if elemento.caixa.x1 <= x2 and elemento.caixa.x2 >= x1),
-                        tira_de(elemento.caixa)[1],
-                    ),
-                )
-            else:
-                chave = tira_de(elemento.caixa)
-                fechar(chave)
-            tiras.setdefault(chave, []).append(elemento)
-            continue
-        cru = por_id.get(id(elemento))
-        if cru is None:
-            continue
-        corrente.setdefault(tira_de(elemento), []).append(cru)
-    for chave in list(corrente):
-        fechar(chave)
-
+    tiras = _em_tiras(ordem, por_id, de_tira, regioes)
     saida: list[Coluna] = []
     for indice, chave in enumerate(sorted(tiras)):
         blocos: list[BlocoDeTexto | BlocoDeDiagrama] = []
@@ -1186,6 +1131,63 @@ def montar(
                 )
             )
     return _atar_legendas(tuple(saida))
+
+
+def _em_tiras(
+    ordem: Sequence[Elemento],
+    por_id: Mapping[int, _Cru],
+    de_tira: Mapping[int, tuple[int, int]],
+    regioes: Sequence[_regioes.Regiao],
+) -> dict[tuple[int, int], list[list[_Cru] | Diagrama]]:
+    """Uma tira por **(região, coluna)**, preservando a ordem de leitura dentro dela. O diagrama fecha a tira corrente: é o
+    que o põe **entre** os parágrafos, e não no fim da coluna (S-193).
+
+    **A tira é (região, coluna) e não coluna** (S-507). Numa folha com bloco de largura inteira em cima, a coluna da
+    esquerda e o bloco cairiam na mesma tira, e o parágrafo de abertura sairia colado no primeiro parágrafo da coluna. A
+    ordem entre tiras é a ordem da chave, que é a ordem de leitura: região de cima primeiro, e coluna da esquerda dentro
+    dela.
+    """
+    tiras: dict[tuple[int, int], list[list[_Cru] | Diagrama]] = {}
+    corrente: dict[tuple[int, int], list[_Cru]] = {}
+
+    def fechar(chave: tuple[int, int]) -> None:
+        acumulado = corrente.pop(chave, None)
+        if acumulado:
+            tiras.setdefault(chave, []).append(acumulado)
+
+    for elemento in ordem:
+        if isinstance(elemento, Diagrama):
+            chave, atravessa = _tira_do_diagrama(elemento.caixa, regioes)
+            for aberta in list(corrente) if atravessa else [chave]:
+                fechar(aberta)
+            tiras.setdefault(chave, []).append(elemento)
+            continue
+        cru = por_id.get(id(elemento))
+        if cru is not None:
+            # A linha traz a própria tira: quem a leu já sabe em que coluna ela está.
+            corrente.setdefault(de_tira[id(elemento)], []).append(cru)
+    for chave in list(corrente):
+        fechar(chave)
+    return tiras
+
+
+def _tira_do_diagrama(caixa: _boxes.Caixa, regioes: Sequence[_regioes.Regiao]) -> tuple[tuple[int, int], bool]:
+    """A tira do diagrama, e se ele **atravessa a calha** e por isso quebra as duas colunas (S-354).
+
+    `_tira_da_caixa` decide pelo **centro**, e o centro de um diagrama largo cai dentro da calha: a coluna saía por
+    desempate de proximidade -- esquerda ou direita conforme um pixel --, e a tira da outra continuava aberta, juntando num
+    parágrafo só o que está acima e o que está abaixo dele. `sequencia_de_leitura` já trata o transversal desde a S-193; o
+    que se perdia era aqui, na remontagem por coluna.
+
+    A coluna dele é a **primeira que ele cobre** *dentro da região dele*, que é determinística e é a que a leitura alcança
+    antes.
+    """
+    indice, coluna = _tira_da_caixa(caixa, regioes)
+    colunas = regioes[indice].colunas if regioes else ()
+    if len(colunas) < 2 or not _colunas.atravessa(caixa, colunas):
+        return (indice, coluna), False
+    cobertas = (i for i, (x1, x2) in enumerate(colunas) if caixa.x1 <= x2 and caixa.x2 >= x1)
+    return (indice, next(cobertas, coluna)), True
 
 
 def _regiao_unica(
