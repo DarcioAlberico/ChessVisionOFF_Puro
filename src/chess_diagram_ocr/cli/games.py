@@ -49,7 +49,13 @@ from ..arquivo_do_dono import GravacaoRecusada
 from ..arvore_de_aberturas import DEFAULT_TREE_PATH, PROFUNDIDADE
 from ..arvore_de_aberturas import construir as construir_arvore
 from ..atomic_io import atomic_write_text
-from ..gallery import DEFAULT_GALLERY_DIR, load_annotations, save_annotations
+from ..gallery import (
+    DEFAULT_GALLERY_DIR,
+    GaleriaDeOutroLivro,
+    livro_do_arquivo,
+    load_annotations,
+    save_annotations,
+)
 from ..gallery_scan import GalleryIndex, load_index
 from ..games_cache import DEFAULT_STORE_PATH, open_store
 from ..games_census import BUCKETS, census_book, census_total
@@ -219,6 +225,7 @@ def _matches_to_json(matches_by_book: dict[Path, list[DiagramMatch]]) -> dict[st
                     "headers": casamento.headers,
                     "games_matched": casamento.games_matched,
                     "game_label": casamento.game_label,
+                    "caption_confirmed": casamento.caption_confirmed,
                     "candidates": [candidata.to_dict() for candidata in casamento.candidates],
                 }
                 for casamento in casamentos
@@ -242,6 +249,7 @@ def _matches_from_json(path: Path, books: Sequence[Path]) -> dict[Path, list[Dia
                 headers=dict(item.get("headers") or {}),
                 games_matched=int(item.get("games_matched", 1)),
                 game_label=str(item.get("game_label", "")),
+                caption_confirmed=bool(item.get("caption_confirmed", False)),
                 # Ausente na v1, e vazio é a resposta honesta: aquele artefato não guardou as
                 # candidatas, e inventar uma lista de um elemento diria "só existe esta".
                 candidates=tuple(PositionHit.from_dict(c) for c in (item.get("candidates") or [])),
@@ -266,7 +274,11 @@ def _books(args: argparse.Namespace) -> list[Path]:
         faltando = [pedaco for pedaco in args.book if not any(pedaco.lower() in nome.lower() for nome in nomes)]
         for pedaco in faltando:
             logger.warning("Nenhum livro varrido casa com %r. Varra-o na aba Galeria primeiro.", pedaco)
-    return [args.pdf_dir / f"{nome}.pdf" for nome in escolhidos]
+    # O livro é o que o índice diz que varreu: pelo nome, um DjVu virava um `.pdf` que não existe, e
+    # que o próprio índice recusava como sendo de outro livro.
+    return [
+        livro_do_arquivo(args.gallery_dir / f"{nome}.index.json") or args.pdf_dir / f"{nome}.pdf" for nome in escolhidos
+    ]
 
 
 def _bases(args: argparse.Namespace) -> list[Path]:
@@ -308,9 +320,14 @@ def _apply(book: Path, indice: GalleryIndex, matches: list[DiagramMatch], args: 
     posição comum não preenche nada") ser a mesma nos dois lugares. Duas implementações dela
     divergiriam, e foi isso que a 6.4 encontrou nos rótulos de procedência.
     """
+    try:
+        anotacoes = load_annotations(book, directory=args.gallery_dir)
+    except GaleriaDeOutroLivro as recusa:
+        logger.error("%s: nada gravado. %s", book.name, recusa)
+        return
     modelo = GalleryModel(
         index=indice,
-        annotations=load_annotations(book, directory=args.gallery_dir),
+        annotations=anotacoes,
         pdf_path=book,
         gallery_dir=args.gallery_dir,
     )

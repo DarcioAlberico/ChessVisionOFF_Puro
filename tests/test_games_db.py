@@ -23,7 +23,7 @@ import chess
 
 from chess_diagram_ocr import games_db
 from chess_diagram_ocr.cli.games import _books, _matches_from_json, _matches_to_json, main, parse_args
-from chess_diagram_ocr.gallery_scan import GalleryEntry
+from chess_diagram_ocr.gallery_scan import GalleryEntry, GalleryIndex, load_index, save_index
 from chess_diagram_ocr.games_db import (
     SEM_FIM,
     WORKER_ENV,
@@ -871,6 +871,19 @@ class ComandoTests(unittest.TestCase):
             args = parse_args(["--all", "--gallery-dir", str(galeria), "--pdf-dir", str(galeria)])
             self.assertEqual(sorted(caminho.stem for caminho in _books(args)), ["A", "B"])
 
+    def test_o_livro_e_o_que_o_indice_diz_e_nao_sempre_um_pdf(self) -> None:
+        """O DjVu varrido virava `Livro.pdf`, que o índice recusa como sendo de outro livro -- e parava o `--all`."""
+        with tempfile.TemporaryDirectory() as pasta:
+            galeria = Path(pasta)
+            djvu = galeria / "outra" / "Livro.djvu"
+            djvu.parent.mkdir()
+            djvu.write_bytes(b"AT&TFORM")
+            save_index(djvu, GalleryIndex(entries=[]), directory=galeria)
+            args = parse_args(["--all", "--gallery-dir", str(galeria), "--pdf-dir", str(galeria)])
+            (livro,) = _books(args)
+            self.assertTrue(livro.samefile(djvu))
+            self.assertIsNotNone(load_index(livro, directory=galeria))
+
     def test_livro_nao_varrido_avisa_e_nao_entra(self) -> None:
         with tempfile.TemporaryDirectory() as pasta:
             args = parse_args(["--book", "inexistente", "--gallery-dir", pasta, "--pdf-dir", pasta])
@@ -1012,7 +1025,7 @@ class CasamentosNoDiscoTests(unittest.TestCase):
 
     def test_a_ida_e_volta_preserva_tudo(self) -> None:
         livro = Path("Karpov 1.pdf")
-        original = {livro: [self._casamento(), self._casamento(page_index=9, games_matched=1)]}
+        original = {livro: [self._casamento(), self._casamento(page_index=9, games_matched=1, caption_confirmed=True)]}
 
         with tempfile.TemporaryDirectory() as tmp:
             caminho = Path(tmp) / "matches.json"
