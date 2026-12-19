@@ -14,12 +14,12 @@ import numpy as np
 
 from chess_diagram_ocr.text.boxes import Caixa
 from chess_diagram_ocr.text.colados import (
-    cortar_pelo_pingo,
     AUTO,
     GANHO_MINIMO,
     NUNCA,
     PADRAO,
     SEMPRE,
+    cortar_pelo_pingo,
     partir,
     separar,
     vale,

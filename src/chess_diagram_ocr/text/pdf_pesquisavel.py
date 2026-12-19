@@ -49,7 +49,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from ..atomic_io import atomic_write_bytes
 from ..djvu_io import pdf_legivel
@@ -728,7 +728,14 @@ def _e_marca_nossa(palavra: str) -> bool:
     return palavra.startswith((MARCA_DA_CAMADA, "camada=humana"))
 
 
-def _caixas_dos_diagramas(lida: object) -> list[dict[str, Any]] | None:
+class CaixaAnotada(TypedDict):
+    """Um diagrama no anexo `ANEXO_DOS_DIAGRAMAS`: a caixa em pontos e a confiança do detector."""
+
+    bbox: list[float]
+    confianca: float
+
+
+def _caixas_dos_diagramas(lida: object) -> list[CaixaAnotada] | None:
     """As caixas dos diagramas de uma folha lida (ou corrigida no caderno), em pontos. `None` quando a
     folha não diz -- sem página de origem, ou em pixels."""
     pagina = lida.origem if isinstance(lida, DocumentoRico) else lida
@@ -740,18 +747,18 @@ def _caixas_dos_diagramas(lida: object) -> list[dict[str, Any]] | None:
     ]
 
 
-def _diagramas_anotados(livro: fitz.Document) -> dict[int, list[dict[str, Any]]]:
+def _diagramas_anotados(livro: fitz.Document) -> dict[int, list[CaixaAnotada]]:
     """As caixas que uma rodada anterior anotou neste livro (ver `ANEXO_DOS_DIAGRAMAS`)."""
     if ANEXO_DOS_DIAGRAMAS not in livro.embfile_names():
         return {}
     try:
         dados = json.loads(livro.embfile_get(ANEXO_DOS_DIAGRAMAS))
-        return {int(k): list(v) for k, v in dados.get("paginas", {}).items()}
+        return {int(k): cast("list[CaixaAnotada]", list(v)) for k, v in dados.get("paginas", {}).items()}
     except (ValueError, AttributeError, TypeError):
         return {}
 
 
-def _anotar_diagramas(livro: fitz.Document, diagramas: Mapping[int, list[dict[str, Any]]]) -> None:
+def _anotar_diagramas(livro: fitz.Document, diagramas: Mapping[int, list[CaixaAnotada]]) -> None:
     """Grava (ou troca) o anexo com as caixas dos diagramas. Nenhuma folha lida, nenhum anexo."""
     if not diagramas:
         return

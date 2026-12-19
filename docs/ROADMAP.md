@@ -64,6 +64,8 @@ Efeito colateral útil do gate de plataforma (`sys_platform == 'win32'` em `pyth
 
 - **0.7 (acentuação)** — o `logging` está feito e os `except Exception: pass` silenciosos foram eliminados, mas as strings de UI seguem sem acento ("posicao", "Configuracao"). A centralização em `ui/strings.py` depende da decomposição do Tkinter (S-31, Fase 6); acentuar antes disso criaria conflito com aquela refatoração.
 - **`requires-python`** — mantido em `==3.10.*`. Relaxar para `>=3.10,<3.14` permitiria matriz de CI, mas exigiria re-resolver o lock; deixado para quando houver motivo.
+  ✅ *Resolvida: hoje é `>=3.13,<3.14` no `pyproject.toml`, pela S-830 e a D5 da solidez
+  (`ROADMAP_SOLIDEZ.md`).*
 
 ---
 
@@ -286,6 +288,28 @@ E os sinais são outros: como as imagens de casa são idênticas nas duas interp
 `min_confidence` é rigorosamente igual e não diz nada. Só o prior estrutural pode decidir —
 que é justamente o sinal mais fraco. Não medi quantos diagramas assim existem nos 27 PDFs;
 antes de implementar, vale contar.
+
+✅ *Resolvida em 2026-09-21 (passo C10 do ciclo 2 do OCR_UI, `20774104`), pelo sinal que este texto
+não tinha: as coordenadas impressas na borda. Quando a página as traz, `pdf_text.board_coordinates_for`
+as lê, e a `CoordinateRule` de `orientation.py` gira o mapeamento sem girar a imagem
+(`black_point_of_view`), com teste em `tests/test_orientation.py`. Onde a camada de texto não tem as
+coordenadas, nada mudou: o prior estrutural continua sendo o único sinal.*
+
+✅ *E onde a régua é **pixel da imagem**, em 2026-12-07 (`coordenadas_na_imagem.py`). O caso apareceu
+medido no Hansen (`PDF Digitais/`): 984 dos 4.793 diagramas dos 13 livros estão do lado das pretas,
+com a régua ``1..8``/``H..A`` desenhada na imagem embutida, onde a camada de texto não alcança; no
+`Workbook`, os 63 desses que estão no EPUB só batiam com o gabarito com a FEN girada. A régua é lida
+pelo classificador de glifos restrito às oito classes de cada eixo, e decide pela verossimilhança
+das duas hipóteses inteiras: 1.393 certos, 0 errados e 118 calados contra o EPUB, e nenhum diagrama
+dos 38 livros do `PDF/` virado para as pretas. Sem o `char_classifier.pt` instalado a leitura cala.
+Onde nem a camada nem a imagem têm régua, o prior estrutural continua sendo o único sinal.
+O campo da S-99 pegou o que o Hansen não pegava: a caixa da p. 100 do `Schiller` traz o título
+acima do tabuleiro, e um quadrado encostado no topo leu as peças da primeira fila como colunas
+``h..a`` -- caixa fora do quadrado sem aperto agora cala (`QUADRATURA_DA_CAIXA`), e o campo voltou
+idêntico nos quatro modelos. O custo some no ruído do `cvoff-field`: 67,7 s contra 66,4 s com a
+máquina ociosa (lado a lado sob contenção, 175 s contra 156 s do `main`); no censo do acervo, 86 ms
+de mediana por caixa. O relatório grava `glyph_model`: sem os pesos a régua cala, e o mesmo código
+mede outro número.*
 
 ### Decisão pendente: qual modelo o app usa
 
@@ -627,9 +651,28 @@ Fase 6 (S-31).
   leitura antiga —, mas significa que corrigir uma casa apaga a informação sobre as **outras**.
   Guardar as confianças das casas não tocadas é possível e não foi feito; o gesto de contorno é
   rodar o OCR da página de novo (`Ctrl+R`).
+  ✅ *Resolvida em 2026-11-06, e o defeito na janela de hoje era o inverso do escrito aqui.* A
+  frase é da janela do Tk. No Qt o tabuleiro não lê `BoardModel.confidences`: a tinta sai de
+  `_pintar_diagrama`, que a recalcula da leitura a cada gesto, então nada se apagava e **a casa
+  reescrita continuava tingida** (medido: `casas_incertas()` em `(12, 20)` depois de pôr a dama em
+  e6, com o teste abaixo vermelho). Agora a casa corrigida sai da tinta, no tabuleiro, no recorte e
+  no `Tab` (`recorte_do_diagrama.tinta_do_diagrama(corrigidas=...)`), as outras ficam, e desfazer
+  a devolve porque ela é derivada de `differing_squares`. `BoardModel` segue a mesma regra
+  (`SEM_CONFIANCA` só nas casas de `dirty`). Testes: `tests/test_qt_painel_de_resultado.py`
+  (`test_corrigir_uma_casa_tira_a_tinta_so_dela`, `test_desfazer_a_correcao_devolve_a_tinta`) e
+  `tests/test_board_model.py`.
 - **A revisão não volta para o PGN.** Corrigir um item da fila salva a amostra no dataset e
   marca o item como revisado, mas não reescreve o `.pgn` já exportado — quem quer o PGN
   corrigido exporta de novo. Reescrever um PGN existente por diagrama é trabalho da S-34/Fase 6.
+  ✅ *Resolvida em 2026-11-06*, sem a Fase 6: `Corrigir o PGN…` na aba de Revisão
+  (`qt/painel_de_revisao.reescrever_pgn` sobre `pgn_revisado.py`). Leva os itens `done` ao `.pgn` e
+  ao par `.review.pgn`, casando `SourcePDF`, `Page` e `Diagram`; pergunta antes, guarda
+  `<nome>.bak-<data>` e grava por `atomic_io`. Só mudam os cabeçalhos do jogo corrigido: a FEN, o
+  lado quando ele mudou e o `[ReviewedFrom]` novo com a FEN anterior. Conferido numa cópia de
+  `PGN/Simple Chess - Stean, M_.pgn`: 1.634 linhas CRLF, diff de 1 linha trocada e 1 acrescentada,
+  o lance 16 da FEN preservado. **O que ela não faz:** não promove o jogo do `.review.pgn` para o
+  `.pgn` principal, não reavalia os `OCR*` (eles descrevem a leitura, e o `[ReviewedFrom]` diz isso)
+  e recusa o jogo de `[ReadingOrder]` diferente do padrão, porque o número do diagrama ali é outro.
 
 ---
 
@@ -911,7 +954,7 @@ vira afirmação falsa, e este dizia *"não iniciado"* sobre um `.exe` que roda.
 | parte | estado em 2026-07-27 | hoje |
 |---|---|---|
 | Streamlit e Tkinter com paridade | **parcial** — o pipeline é o mesmo; a edição não | **decidido, não parcial**: a S-54 desfez a promessa de paridade e o README a chama de demonstração |
-| a janela abaixo de 600 linhas | **651** (477 de código) | **2.311**, e o arquivo dobrou depois da decomposição — ver S-136. O corte do Tk (S-506) trocou o arquivo vigiado: era o `app_tkinter.py` com 2.327 linhas, é `qt/janela.py` — que subiu de 1.227 para 1.776 ao receber de volta o que o corte tinha deixado sem chamador (estado da janela, aparência, densidade, conjunto de peças, árbitro do `Ctrl+Z`, livros recentes) e a 1.810 com o duplo clique que leva o diagrama do visualizador à sala de estudo, cada subida registrada na catraca de `test_packaging` -- e a 1.863 com a linha da F9 que dá nome acessível a toda a janela de uma vez (`acessibilidade.nomear_tudo`), medida de 40 controles anônimos para zero ; 1.905 depois das abas da suíte (Rotulagem, Revisão de texto) e da exportação EPUB/DOCX; 1.944 com o passo 15 da OCR_UI (2026-09-16): a bandeira `rasterizar_ao_fundo` e os fios que a levam aos três painéis e à detecção de fundo, que passou ao processo de trabalho; 1.984 com o trilho de páginas do passo 17 (ramo `passo-17-trilho`): o trilho à esquerda do visor, a ponte da importação e quatro comandos; 1.967 com a tarefa 3 do mesmo passo: as quatro abas do diagrama viraram modos da aba `Livro` (`qt/painel_principal.py`) e a faixa de abas saiu para `qt/areas_de_trabalho.py`; **1.979** com o passo 13 (o estado «corrigido» das caixas da página: carimbo e religamento). No `main`, cuja conta correu em paralelo a esta, o `qt/janela.py` subiu de 1.227 para 1.788 ao receber de volta o que o corte tinha deixado sem chamador, a 1.805 com o motor das preferências (S-523), e a 1.891 com o duplo clique que leva o diagrama do visualizador à sala de estudo e a detecção ao virar a página (S-68). O merge dos dois ramos (2026-10-01) somou as duas contas: **2.226**; e **2.311** em 2026-11-09, com a revisão da solidez |
+| a janela abaixo de 600 linhas | **651** (477 de código) | **1.856**, e o arquivo dobrou depois da decomposição — ver S-136. O corte do Tk (S-506) trocou o arquivo vigiado: era o `app_tkinter.py` com 2.327 linhas, é `qt/janela.py` — que subiu de 1.227 para 1.776 ao receber de volta o que o corte tinha deixado sem chamador (estado da janela, aparência, densidade, conjunto de peças, árbitro do `Ctrl+Z`, livros recentes) e a 1.810 com o duplo clique que leva o diagrama do visualizador à sala de estudo, cada subida registrada na catraca de `test_packaging` -- e a 1.863 com a linha da F9 que dá nome acessível a toda a janela de uma vez (`acessibilidade.nomear_tudo`), medida de 40 controles anônimos para zero ; 1.905 depois das abas da suíte (Rotulagem, Revisão de texto) e da exportação EPUB/DOCX; 1.944 com o passo 15 da OCR_UI (2026-09-16): a bandeira `rasterizar_ao_fundo` e os fios que a levam aos três painéis e à detecção de fundo, que passou ao processo de trabalho; 1.984 com o trilho de páginas do passo 17 (ramo `passo-17-trilho`): o trilho à esquerda do visor, a ponte da importação e quatro comandos; 1.967 com a tarefa 3 do mesmo passo: as quatro abas do diagrama viraram modos da aba `Livro` (`qt/painel_principal.py`) e a faixa de abas saiu para `qt/areas_de_trabalho.py`; **1.979** com o passo 13 (o estado «corrigido» das caixas da página: carimbo e religamento). No `main`, cuja conta correu em paralelo a esta, o `qt/janela.py` subiu de 1.227 para 1.788 ao receber de volta o que o corte tinha deixado sem chamador, a 1.805 com o motor das preferências (S-523), e a 1.891 com o duplo clique que leva o diagrama do visualizador à sala de estudo e a detecção ao virar a página (S-68). O merge dos dois ramos (2026-10-01) somou as duas contas: **2.226**; **2.311** em 2026-11-09, com a revisão da solidez; e **1.856** na integração de 2026-11-11, depois das três extrações puras da S-31 para `qt/sessao_da_janela.py` e `qt/montagem_da_janela.py` |
 | executável rodando em máquina sem Python | **não iniciado** (6.8 / S-36) | **feito** (S-55): `dist/ChessVisionOFF/`, 684 MB, medido em 2026-08-18 e travado por teste |
 
 **A linha que piorou é a do meio, e ela tem dono.** O 651 era honesto quando foi escrito; em 2026-08-18
@@ -1188,6 +1231,23 @@ validador de plausibilidade para o OCR, alimentando a prioridade da fila da S-22
 hipótese razoável e não medida: quantificá-la exige rodar um motor de verdade sobre
 diagramas de verdade, e não há Stockfish aqui. Implementá-la sem medir seria repetir o erro
 que a Fase 5 documentou nos pesos de classe — a ideia razoável que a medição desaconselhou.
+
+✅ **Medida em 2026-11-06, e não entra** (`docs/metrics/motor_plausibilidade_20261106.json`:
+Stockfish a profundidade 16, sobre o `field_set.jsonl`, 101 exportados conferíveis, 4 errados). O
+melhor sinal é o menor |avaliação| entre os dois lados, porque o lado assumido sozinho já inventa
+avaliação (AUC 0,68 contra 0,81). Ele separa alguma coisa, e não o bastante para valer um aviso:
+
+| limiar | exportados errados acima (de 4) | certos acima (de 97) | precisão |
+|---|---|---|---|
+| ≥ 500 | 3 | 24 | 11% |
+| ≥ 1000 | 2 | 12 | 14% |
+| ≥ 1500 | 1 | 12 | 8% |
+
+O exemplo da spec ("+15 sem razão") é o que menos serve: num livro de táticas a posição certa já é
+bizarra, e 35 das 114 verdades anotadas passam de 500. O erro provável simulado (a 2ª classe na casa
+de menor margem, nos 97 certos) diz o mesmo: 52 ficam ilegais, e isso a legalidade já pega; dos 45
+restantes, 14 cruzam o 500 que o original não cruzava (31%), contra 25% de falso alarme. Com n = 4 a
+precisão é indicativa, mas o falso alarme não depende desse n. A produção não muda.
 
 ### 6.6 — o relatório mostrou algo que o `Andamento.txt` nunca poderia
 

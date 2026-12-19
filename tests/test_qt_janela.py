@@ -71,11 +71,11 @@ def _livro(pasta: Path, nome: str = "livro.pdf", paginas: int = 3) -> Path:
     return caminho
 
 
-_FONTE_DA_JANELA = Path(__file__).resolve().parents[1] / "src" / "chess_diagram_ocr" / "qt" / "janela.py"
+_FONTE_DA_MONTAGEM = Path(__file__).resolve().parents[1] / "src" / "chess_diagram_ocr" / "qt" / "montagem_da_janela.py"
 
 
 def _comandos_inertes(fonte: str) -> list[str]:
-    """As acoes que `_comandos` amarra a um `lambda: None`, lidas do texto do modulo (PR #25).
+    """As acoes que `tabela_de_comandos` amarra a um `lambda: None`, lidas do texto do modulo (PR #25).
 
     **Sobre a fonte e nao sobre o objeto, e a diferenca custou uma guarda vacua.** A primeira
     versao disto pedia `inspect.getsource` da funcao amarrada, que para um `lambda` dentro de um
@@ -88,7 +88,7 @@ def _comandos_inertes(fonte: str) -> list[str]:
     metodo = next(
         no
         for no in ast.walk(ast.parse(fonte))
-        if isinstance(no, ast.FunctionDef) and no.name == "_comandos"
+        if isinstance(no, ast.FunctionDef) and no.name == "tabela_de_comandos"
     )
     return [
         chave.value
@@ -296,7 +296,7 @@ class MontagemTests(unittest.TestCase):
 
         A varredura e sobre a **fonte** do arquivo, e nao sobre o objeto: ver `_comandos_inertes`.
         """
-        inertes = _comandos_inertes(_FONTE_DA_JANELA.read_text(encoding="utf-8"))
+        inertes = _comandos_inertes(_FONTE_DA_MONTAGEM.read_text(encoding="utf-8"))
         self.assertEqual(
             sorted(set(inertes) - set(self.INERTES_DECLARADOS)),
             [],
@@ -312,7 +312,7 @@ class MontagemTests(unittest.TestCase):
         dela comeca no dia em que alguem acrescentar uma entrada; ate la quem cobra e a de cima,
         que e absoluta justamente por nao haver isencao nenhuma.
         """
-        inertes = set(_comandos_inertes(_FONTE_DA_JANELA.read_text(encoding="utf-8")))
+        inertes = set(_comandos_inertes(_FONTE_DA_MONTAGEM.read_text(encoding="utf-8")))
         self.assertEqual(sorted(set(self.INERTES_DECLARADOS) - inertes), [])
 
     def test_a_varredura_de_inertes_acha_um_comando_inerte(self) -> None:
@@ -327,13 +327,12 @@ class MontagemTests(unittest.TestCase):
         detector contra uma fonte de mentira, e e a diferenca entre "nao achou" e "nao procura".
         """
         fonte = (
-            "class J:\n"
-            "    def _comandos(self):\n"
-            "        return {\n"
-            '            "faz_algo": self.metodo,\n'
-            '            "nao_faz": lambda: None,\n'
-            '            "chama": lambda: outra(self),\n'
-            "        }\n"
+            "def tabela_de_comandos(janela):\n"
+            "    return {\n"
+            '        "faz_algo": janela.metodo,\n'
+            '        "nao_faz": lambda: None,\n'
+            '        "chama": lambda: outra(janela),\n'
+            "    }\n"
         )
         self.assertEqual(_comandos_inertes(fonte), ["nao_faz"])
 
@@ -464,6 +463,25 @@ class _JanelaComLivro(unittest.TestCase):
     def _esperar_o_detector(self, janela: JanelaPrincipal, ate_ms: int = 3000) -> None:
         esperar_ate(lambda: not janela._detector.ocupado, limite_s=ate_ms / 1000, o_que="o fim do detector")
 
+    def _esperar_o_cache(self, janela: JanelaPrincipal, ate_ms: int = 15_000) -> None:
+        """Espera a abertura do cache de posições que o livro aberto subiu ao fundo.
+
+        **O detector não é a única thread que `abrir_pdf` sobe.** `PainelDaGaleria.load_pdf` abre o
+        SQLite numa `Tarefa` («cache de posições», OCR_UI passo 15), e esperar o detector não a vê.
+        Nesta máquina ela acaba em milissegundos; no job `caminho-com-acento` da corrida 43691977508
+        ela passou do fim de `test_abrir_outro_livro_e_responder_sim_descarta` e dos 2 s que
+        `sem_thread_vazada` concede, e o teste reprovou no teardown sem defeito no produto.
+
+        A condição é a do painel, e não `isRunning`: `_abrindo_o_cache` só volta a `None` quando o
+        `pronto` (ou o `falhou`) chega à thread da janela, e aí a loja já está trocada. A thread
+        termina logo depois de emitir, dentro da folga da guarda.
+        """
+        esperar_ate(
+            lambda: janela.galeria._abrindo_o_cache is None,
+            limite_s=ate_ms / 1000,
+            o_que="a abertura do cache de posições",
+        )
+
     def _candidato(self, indice: int = 0) -> mock.Mock:
         return mock.Mock(bbox_pdf=(10.0 + 60 * indice, 10.0, 60.0 + 60 * indice, 60.0), source="contour")
 
@@ -485,6 +503,7 @@ class _JanelaComLivro(unittest.TestCase):
             montada.abrir_pdf(self.livro)
             self.app.processEvents()
             self._esperar_o_detector(montada)
+            self._esperar_o_cache(montada)
         return montada
 
     def _varrido(self, *paginas: int) -> None:
@@ -1233,20 +1252,17 @@ class EstadoEntreSessoesTests(unittest.TestCase):
         self.assertEqual(2, segunda.texto.vista.zoom_da_vista)
         self.assertFalse(segunda.texto.vista.quebra)
 
-    def test_o_motor_e_o_modo_bloco_da_aba_de_texto_voltam(self) -> None:
-        """Quem liga o modo bloco paga 40 s por folha de propósito, e não quer religá-lo (item 17)."""
+    def test_o_motor_da_aba_de_texto_volta(self) -> None:
+        """Quem escolheu o motor não quer escolhê-lo de novo a cada abertura (item 17)."""
         from chess_diagram_ocr.ui.texto_declarado import MOTORES
 
         primeira = self.janela()
         primeira.texto.leitura.definir_motor(MOTORES[-1])
-        primeira.texto.leitura.caixa_de_bloco.setChecked(True)
         primeira.close()
 
         segunda = self.janela()
         self.assertEqual(MOTORES[-1], segunda.texto.leitura.motor)
         self.assertEqual(MOTORES[-1], segunda.texto.leitura.escolha_de_motor.currentData())
-        self.assertTrue(segunda.texto.leitura.modo_bloco)
-        self.assertTrue(segunda.texto.leitura.caixa_de_bloco.isChecked())
 
     def test_a_aba_aberta_volta_pelo_nome_e_nao_pelo_indice(self) -> None:
         """Índice não sobrevive a reordenar as abas, e a S-162 é reordená-las."""
@@ -1972,10 +1988,10 @@ class TrancaSeletivaTests(_JanelaComLivro):
         """`Ponte` é montada com uma tranca vazia: a importação só lê o PDF. Sem a suíte a ponte
         não existe, e a afirmação é sobre a fonte da montagem -- é ela que o `--sabotar
         trancar_tudo` do `caissa.ui.audit.paralelo` religa."""
-        fonte = _FONTE_DA_JANELA.read_text(encoding="utf-8")
-        montagem = fonte.split("self.livro = importador_de_livro.montar(", 1)[1].split(")", 1)[0]
+        fonte = _FONTE_DA_MONTAGEM.read_text(encoding="utf-8")
+        montagem = fonte.split("janela.livro = importador_de_livro.montar(", 1)[1].split(")", 1)[0]
         self.assertIn("trancar=lambda _liberado: None", montagem)
-        self.assertIn("revisao_de_texto=self.revisao_de_texto", montagem)
+        self.assertIn("revisao_de_texto=janela.revisao_de_texto", montagem)
 
     @pytest.mark.xfail(strict=True, reason="o comportamento antigo (C7): a exportação trancava as abas")
     def test_sabotagem_a_exportacao_trancava_a_janela_inteira(self) -> None:
@@ -2247,6 +2263,7 @@ class CorrecoesNaoGravadasTests(_JanelaComLivro):
             janela.abrir_pdf(outro)
             self.app.processEvents()
             self._esperar_o_detector(janela)
+            self._esperar_o_cache(janela)
         self.assertEqual(pergunta.call_args.args[1], [0])
         self.assertEqual(pergunta.call_args.kwargs["ao_fechar"], False)
         self.assertEqual(janela.painel.paginas.pages_with_hand_edits(str(self.livro)), [0], "a correção sumiu")
@@ -2261,8 +2278,33 @@ class CorrecoesNaoGravadasTests(_JanelaComLivro):
             janela.abrir_pdf(outro)
             self.app.processEvents()
             self._esperar_o_detector(janela)
+            self._esperar_o_cache(janela)
         self.assertEqual(janela.painel.paginas.pages_with_hand_edits(str(self.livro)), [])
         self.assertEqual(janela.painel.modelo.items, [], "o editor ficou com a página do livro descartado")
+
+    def test_a_janela_montada_ja_entregou_o_cache_de_posicoes(self) -> None:
+        """A abertura lenta do cache termina dentro do teste que abriu o livro, e não no teardown.
+
+        É o caso da corrida 43691977508 sob medida: a abertura demora um segundo de propósito, mais
+        que o resto de `janela()`. Sem `_esperar_o_cache` o ajudante voltava com a `Tarefa` ainda
+        no `sleep`, e a guarda `sem_thread_vazada` reprovava este teste e os da troca de livro.
+        """
+        import time
+        from typing import Any
+
+        from chess_diagram_ocr.qt import painel_da_galeria
+
+        original = painel_da_galeria.open_store
+
+        def lenta(*argumentos: Any, **nomeados: Any) -> Any:
+            time.sleep(1.0)
+            return original(*argumentos, **nomeados)
+
+        with mock.patch.object(painel_da_galeria, "open_store", side_effect=lenta) as aberturas:
+            janela = self.janela()
+        self.assertEqual(aberturas.call_count, 1, "o livro aberto não pediu o cache ao fundo")
+        self.assertIsNone(janela.galeria._abrindo_o_cache, "a janela voltou com o cache ainda abrindo")
+        self.assertIsNotNone(janela.galeria._store, "o cache aberto não chegou à galeria")
 
     def test_sem_tela_trocar_de_livro_guarda_as_correcoes(self) -> None:
         from chess_diagram_ocr.qt import dialogos

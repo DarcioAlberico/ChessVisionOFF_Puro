@@ -461,18 +461,28 @@ class EngineAnalyzer:
         info = self._perguntar(lambda motor: motor.analyse(board, limite))
         return _avaliacao_de(board, info, elapsed_s=time.monotonic() - inicio)
 
-    def mate_in(self, board: chess.Board, lances: int, *, time_s: float = 3.0) -> Evaluation:
-        """``go mate N`` com teto de tempo (C12 do ciclo 2 OCR/UI).
+    def mate_in(self, board: chess.Board, lances: int, *, nodes: int) -> Evaluation:
+        """``go mate N nodes K`` numa tabela limpa (C12 do ciclo 2 OCR/UI).
 
-        O motor para assim que acha um mate em até `lances`; quando **não há**, é o teto de tempo
+        O motor para assim que acha um mate em até `lances`; quando **não há**, é o teto de nós
         que responde -- e é essa a resposta que a estipulação precisa. `Evaluation.mate_in` vem
         do ponto de vista das brancas, como em `analyse`; quem chama vira para o lado que joga.
+
+        **Nós, e não relógio** (2026-12-08). O teto era de tempo, e a mesma posição recebia mais ou
+        menos busca conforme a carga da máquina; com teto de nós e uma thread a resposta é a mesma
+        em qualquer máquina que tenha o mesmo binário. Quem escolhe o teto é
+        `estipulacao.NOS_DO_MOTOR`.
+
+        **Tabela limpa a cada pergunta.** O `game` novo faz o python-chess mandar `ucinewgame`, que
+        esvazia a tabela de transposição. Sem isso a conferência anterior encurtava a seguinte e a
+        resposta dependia da ordem das perguntas: no campo, o mesmo #4 custou 156 mil nós na
+        primeira vez e 29 na segunda.
         """
         import time
 
-        limite = chess.engine.Limit(mate=max(1, int(lances)), time=max(0.1, float(time_s)))
+        limite = chess.engine.Limit(mate=max(1, int(lances)), nodes=max(1, int(nodes)))
         inicio = time.monotonic()
-        info = self._perguntar(lambda motor: motor.analyse(board, limite))
+        info = self._perguntar(lambda motor: motor.analyse(board, limite, game=object()))
         return _avaliacao_de(board, info, elapsed_s=time.monotonic() - inicio)
 
     def analyse_multi(

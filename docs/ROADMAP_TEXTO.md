@@ -38,7 +38,7 @@ A especificação item a item está em [SPEC_TEXTO.md](SPEC_TEXTO.md). O verific
 > | S-585 a S-598 | [ROADMAP_PDF_COM_PGN.md](ROADMAP_PDF_COM_PGN.md) |
 > | S-599 | [PLANO_FAIXAS_REVERSAS.md](PLANO_FAIXAS_REVERSAS.md) |
 > | S-601 a S-668 | [SPEC_MESA_DE_TEXTO.md](SPEC_MESA_DE_TEXTO.md) |
-> | S-702, S-710 a S-712, S-715 a S-718, S-720 | [SPEC_TEXTO_PRECISO.md](SPEC_TEXTO_PRECISO.md) |
+> | S-700 a S-772 | [SPEC_TEXTO_PRECISO.md](SPEC_TEXTO_PRECISO.md) |
 > | S-800 a S-910 | [SPEC_SOLIDEZ.md](SPEC_SOLIDEZ.md) |
 
 ---
@@ -260,7 +260,8 @@ que falta nela não é código:** das 123 faixas de referência semeadas, 14 est
 > fonte de diagrama. O `_is_diagram_font_row` só conhece a fonte Merida; estes livros usam a do
 > exportador do Lichess. **O `Polgar` está entre os sete**, e é o livro para o qual o filtro foi
 > escrito. Registrado, não consertado de passagem: mexer nesse filtro muda a legenda de todo o
-> acervo e precisa da medição dele.
+> acervo e precisa da medição dele. *(Consertado depois, com a medição: S-217, em `SPEC_TEXTO.md`.
+> O crivo forte passou a ser o nome da fonte, `pdf_text.is_diagram_font`.)*
 
 O objetivo é um só: **descobrir, com o menor investimento possível, se o classificador de lá
 serve aqui.** Nada de página inteira, nada de coluna, nada de retreino. Só o modelo, o mapa de
