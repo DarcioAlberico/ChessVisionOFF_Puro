@@ -13,6 +13,7 @@ As duas armadilhas viram teste porque numa página de xadrez **o caso raro é o 
 
 from __future__ import annotations
 
+import sys
 import unittest
 from pathlib import Path
 
@@ -101,7 +102,7 @@ class SemDependenciaNovaTests(unittest.TestCase):
                 externos.update(alias.name.split(".")[0] for alias in no.names)
             elif isinstance(no, ast.ImportFrom) and no.module and no.level == 0:
                 externos.add(no.module.split(".")[0])
-        self.assertEqual(externos - {"html", "re", "collections", "dataclasses", "pathlib", "typing", "__future__"}, set())
+        self.assertEqual(externos - sys.stdlib_module_names, set())
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -23,6 +23,7 @@ Nada aqui lê o glifo, o Tesseract ou a fusão: `linhas_da_folha` é a geometria
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -114,14 +115,16 @@ def backup_declarado(pasta: str | Path) -> Path | None:
 
 
 def estado_do_backup(pasta: str | Path) -> str:
-    """`nao_declarado`, `em_dia` ou `atrasado`: o backup tem os mesmos bytes de cada passada?"""
+    """`nao_declarado`, `em_dia` ou `atrasado`: o backup tem os mesmos bytes de cada passada?
+
+    Vale nos dois sentidos: o backup com folhas que a pasta não tem é a pasta que se perdeu, e não um backup em dia."""
     backup = backup_declarado(pasta)
     if backup is None:
         return "nao_declarado"
     for passada in PASSADAS:
         original = caminho_da_passada(pasta, passada)
         copia = caminho_da_passada(backup, passada)
-        if original.is_file() and (not copia.is_file() or copia.read_bytes() != original.read_bytes()):
+        if (original.read_bytes() if original.is_file() else b"") != (copia.read_bytes() if copia.is_file() else b""):
             return "atrasado"
     return "em_dia"
 
@@ -241,12 +244,27 @@ class CadernoDaPassada:
             os.fsync(arquivo.fileno())
         try:
             backup.mkdir(parents=True, exist_ok=True)
-            temporario = caminho_da_passada(backup, self.passada).with_suffix(".tmp")
+            copia = caminho_da_passada(backup, self.passada)
+            _guardar_o_que_so_o_backup_tem(copia, self.arquivo)
+            temporario = copia.with_suffix(".tmp")
             shutil.copyfile(self.arquivo, temporario)
-            os.replace(temporario, caminho_da_passada(backup, self.passada))
+            os.replace(temporario, copia)
         except OSError:
             return False
         return True
+
+
+def _guardar_o_que_so_o_backup_tem(copia: Path, original: Path) -> None:
+    """Põe de lado, com outro nome, o backup que o original não continua.
+
+    O JSONL só cresce, então o backup é sempre o começo do original. Quando não é, a pasta se perdeu ou é outra, e copiar por
+    cima apagaria as horas de trabalho que o backup existe para guardar.
+    """
+    if not copia.is_file() or original.read_bytes().startswith(copia.read_bytes()):
+        return
+    livre = next(p for n in itertools.count(1) if not (p := copia.with_name(f"{copia.stem}.guardada_{n}.jsonl")).exists())
+    os.replace(copia, livre)
+    logger.warning("O backup em %s tinha folhas que a pasta não tem: ficou guardado em %s.", copia, livre.name)
 
 
 def ler_pasta(pasta: str | Path) -> dict[int, dict[tuple[str, int], FolhaDaPassada]]:

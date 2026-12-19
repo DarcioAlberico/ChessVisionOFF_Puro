@@ -287,6 +287,24 @@ class CadernoDaPassadaTests(unittest.TestCase):
         )
         self.assertEqual("em_dia", ts.estado_do_backup(self.pasta))
 
+    def test_original_perdido_nao_apaga_o_backup(self) -> None:
+        """A pasta some, sobra o backup, e a próxima folha gravada não pode levá-lo junto: é o caso para o qual ele existe."""
+        caderno = ts.CadernoDaPassada(self.pasta, 1)
+        for folha in (1, 2, 3):
+            caderno.gravar(_registro(folha=folha), _doc_cego())
+        copia = ts.caminho_da_passada(self.backup, 1)
+        perdido = copia.read_bytes()
+        ts.caminho_da_passada(self.pasta, 1).unlink()
+
+        self.assertEqual("atrasado", ts.estado_do_backup(self.pasta), "o backup tem folhas que a pasta não tem")
+        self.assertTrue(caderno.gravar(_registro(folha=4), _doc_cego()))
+        self.assertTrue(caderno.gravar(_registro(folha=5), _doc_cego()))
+
+        guardados = [p for p in self.backup.iterdir() if p != copia]
+        self.assertEqual([perdido], [p.read_bytes() for p in guardados], "uma cópia só, com as três folhas")
+        self.assertEqual(ts.caminho_da_passada(self.pasta, 1).read_bytes(), copia.read_bytes())
+        self.assertEqual("em_dia", ts.estado_do_backup(self.pasta))
+
     def test_backup_que_falha_nao_perde_a_folha_e_avisa(self) -> None:
         caderno = ts.CadernoDaPassada(self.pasta, 1)
         with mock.patch.object(ts.shutil, "copyfile", side_effect=OSError("disco cheio")):

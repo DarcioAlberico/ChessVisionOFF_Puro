@@ -371,9 +371,17 @@ class Caderno:
     def lexico(self) -> frozenset[str]:
         """As palavras que este livro acrescentou ao léxico: os nomes próprios dele, por `chave_do_lexico`."""
         try:
+            return self._ler_lexico()
+        except (OSError, ValueError) as erro:
+            logger.warning("O léxico do caderno %s não abriu (%s): as folhas seguem sem ele.", self.pasta, erro)
+            return frozenset()
+
+    def _ler_lexico(self) -> frozenset[str]:
+        """As palavras do arquivo, e nenhuma quando ele não existe. **Levanta no arquivo ilegível**, que não é arquivo vazio."""
+        try:
             # Do usuário (S-905): é texto de uma palavra por linha, e a pessoa o abre no Bloco de Notas.
             linhas = ler_texto(self.pasta / "lexico.txt", do_usuario=True).splitlines()
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return frozenset()
         return frozenset(chave_do_lexico(linha.strip()) for linha in linhas if linha.strip())
 
@@ -381,12 +389,17 @@ class Caderno:
         """Acrescenta a palavra ao léxico do livro. **Relê e mescla antes de gravar**, ordenado.
 
         A regra do dicionário do usuário do WordCraft: duas gravações seguidas não se apagam, porque
-        a segunda parte do que está no disco, e não do que esta instância leu na abertura.
+        a segunda parte do que está no disco, e não do que esta instância leu na abertura. O que está no
+        disco e não abre fica como está, e nada se grava: reescrevê-lo apagaria as palavras da pessoa.
         """
         palavra = chave_do_lexico(palavra.strip())
         if not palavra or self.somente_leitura:
             return False
-        atuais = self.lexico()
+        try:
+            atuais = self._ler_lexico()
+        except (OSError, ValueError) as erro:
+            logger.warning("«%s» não entrou no léxico do caderno %s: o arquivo não abriu (%s).", palavra, self.pasta, erro)
+            return False
         if palavra in atuais:
             return False
         self.pasta.mkdir(parents=True, exist_ok=True)

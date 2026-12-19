@@ -42,8 +42,10 @@ import html as _html
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
+from itertools import groupby
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import quote
 
 from . import documento
 from .rico import ALINHAMENTO_DO_DIAGRAMA, Atributos, Corrida, DocumentoRico, alinhamento_efetivo
@@ -172,10 +174,12 @@ class Relatorio:
 class Formato(Protocol):
     """O contrato de um formato. Quem o cumpre não sabe que existe um arquivo.
 
-    **`montar` e `paragrafo` são opcionais**, e `exportar` os procura com `getattr`. Não é frouxidão:
+    **`montar`, `paragrafo` e `titulo` são opcionais**, e `exportar` os procura com `getattr`. Não é frouxidão:
     é o que permite um formato dizer "não tenho isto" sem escrever um método que devolve o argumento
     intacto. Os dois nasceram assim -- `montar` para o `.txt` sair byte a byte igual ao de antes
-    (S-250), `paragrafo` para o alinhamento da S-259, que dois dos quatro formatos não expressam.
+    (S-250), `paragrafo` para o alinhamento da S-259, que dois dos quatro formatos não expressam. `titulo`
+    recebe o título **inteiro**, já escrito: uma palavra em itálico o parte em três corridas, e marcar cada
+    uma daria três títulos. O `.rtf` marca por corrida, que ali é só tamanho de letra, e não o tem.
     """
 
     extensao: str
@@ -193,6 +197,17 @@ class Formato(Protocol):
     def montar(self, cabecalho: str, corpo: str, rodape: str) -> str: ...
 
     def paragrafo(self, alinhamento: str, corpo: str) -> str: ...
+
+    def titulo(self, corpo: str) -> str: ...
+
+
+def endereco_da_imagem(pasta: str, recorte: Path) -> str:
+    """O endereço relativo do recorte, para `src` e para `![]()`.
+
+    O recorte leva o nome do livro, e um espaço nele faz o `![]()` deixar de ser imagem; `#` e `%` quebram também o `src`. Só
+    o ASCII é escapado: a letra acentuada funciona como está, e assim se lê.
+    """
+    return f"{pasta}/" + "".join(quote(c, safe="") if c.isascii() else c for c in recorte.name)
 
 
 def _cabecalho_de_procedencia(doc: DocumentoRico) -> str:
@@ -267,9 +282,10 @@ class Markdown:
         # entendem. Alinhamento e corpo **não** têm sintaxe nem no GFM, e saem como perda contada.
         if c.atributos.tachado:
             texto = _cercado(texto, "~~")
-        if c.atributos.estilo == "titulo":
-            texto = f"# {texto.lstrip()}"
         return texto
+
+    def titulo(self, corpo: str) -> str:
+        return f"# {corpo.lstrip()}"
 
     def suporta_valor(self, atributo: str, valor: object) -> bool:
         """O `.md` escreve **um** estilo de parágrafo, e é o título (S-339).
@@ -288,7 +304,7 @@ class Markdown:
         peças só chega ao bloco quando a leitura dos diagramas do produto o entrega (item 6 de
         2026-10-08), e até lá ele estava sempre vazio. Vazio continua sem comentário.
         """
-        alvo = f"{self.pasta_de_imagens}/{recorte.name}" if recorte is not None else ""
+        alvo = f"{endereco_da_imagem(self.pasta_de_imagens, recorte)}" if recorte is not None else ""
         marca = c.texto
         saida = f"![{marca}]({alvo})" if alvo else marca
         if placement:
@@ -307,12 +323,12 @@ class Markdown:
             # `align="left"` no próprio `<img>`, e não num `<p>`: é o que faz o parágrafo seguinte
             # correr ao lado dela nos visualizadores que leem HTML dentro do Markdown (S-624).
             saida = (
-                f'<img align="left" src="{self.pasta_de_imagens}/{recorte.name}" '
+                f'<img align="left" src="{endereco_da_imagem(self.pasta_de_imagens, recorte)}" '
                 f'alt="{texto_xml(c.texto, quote=True)}">'
             )
             return saida + (f"\n<!-- FEN: {placement} -->" if placement else "")
         saida = (
-            f'<p align="{lado}"><img src="{self.pasta_de_imagens}/{recorte.name}" '
+            f'<p align="{lado}"><img src="{endereco_da_imagem(self.pasta_de_imagens, recorte)}" '
             f'alt="{texto_xml(c.texto, quote=True)}"></p>'
         )
         if placement:
@@ -443,9 +459,10 @@ class Html:
         if classes or de_quem:
             classe = f' class="{" ".join(classes)}"' if classes else ""
             texto = f"<span{classe}{de_quem}>{texto}</span>"
-        if atributos.estilo == "titulo":
-            texto = f"<h2>{texto}</h2>"
         return texto
+
+    def titulo(self, corpo: str) -> str:
+        return f"<h2>{corpo}</h2>"
 
     def _classes(self, c: Corrida) -> list[str]:
         classes: list[str] = []
@@ -475,7 +492,7 @@ class Html:
         fen = f' data-fen="{texto_xml(placement, quote=True)}"' if placement else ""
         if recorte is None:
             return f'<span class="diagrama"{fen}>{marca}</span>' if fen else marca
-        return f'<img class="diagrama" src="{self.pasta_de_imagens}/{recorte.name}" alt="{marca}"{fen}>'
+        return f'<img class="diagrama" src="{endereco_da_imagem(self.pasta_de_imagens, recorte)}" alt="{marca}"{fen}>'
 
     def diagrama_ao_lado(self, c: Corrida, recorte: Path | None, placement: str = "") -> str:
         """A figura à esquerda com o texto ao lado (S-624): a mesma `<img>`, com a classe que flutua."""
@@ -729,10 +746,10 @@ def exportar_folhas(
     partes: list[tuple[str, str]] = []
     contados = sem_recorte = imagem_descartada = 0
     if titulo:
-        partes.append(("", formato.corrida(Corrida(titulo, Atributos(estilo="titulo"))) + _QUEBRA))
+        partes.append(("", _titulo_avulso(formato, titulo) + _QUEBRA))
     for doc in folhas:
         pagina = -1 if doc.origem is None else int(doc.origem.pagina)
-        partes.append(("", formato.corrida(Corrida(f"Folha {pagina + 1}", Atributos(estilo="titulo"))) + _QUEBRA))
+        partes.append(("", _titulo_avulso(formato, f"Folha {pagina + 1}") + _QUEBRA))
         dela, d, s, i = _partes(doc, doc.corridas, formato, imagens.get(pagina, {}), perdas, diagramas=diagramas, ao_lado=ao_lado)
         partes.extend(dela)
         partes.append(("", _QUEBRA))
@@ -757,6 +774,26 @@ def exportar_folhas(
 
 
 _QUEBRA = "\n\n"
+
+
+def _titulo_avulso(formato: Formato, texto: str) -> str:
+    """O título que não está no documento: o do livro e o «Folha N» que abre cada folha."""
+    pedaco = formato.corrida(Corrida(texto, Atributos(estilo="titulo")))
+    marcar = getattr(formato, "titulo", None)
+    return pedaco if marcar is None else str(marcar(pedaco))
+
+
+def _titulos_inteiros(marcadas: Iterable[tuple[str, str, bool]], formato: Formato) -> list[tuple[str, str]]:
+    """As partes com as corridas vizinhas de um mesmo título numa só. A terceira coluna diz se a parte é de título."""
+    marcar = getattr(formato, "titulo", None)
+    partes: list[tuple[str, str]] = []
+    for (alinhamento, e_titulo), vizinhas in groupby(marcadas, key=lambda parte: (parte[0], parte[2])):
+        pedacos = [pedaco for _alinhamento, pedaco, _e_titulo in vizinhas]
+        if e_titulo and marcar is not None and any(pedaco.strip() for pedaco in pedacos):
+            pedacos = [marcar("".join(pedacos))]
+        partes.extend((alinhamento, pedaco) for pedaco in pedacos)
+    return partes
+
 
 AO_LADO = "ao-lado"
 """O alinhamento que `_partes` passa ao `.md` para a figura à esquerda com o texto ao lado (S-624).
@@ -793,7 +830,7 @@ def _partes(
     Devolve as partes e as três contas do relatório: diagramas, sem recorte e com recorte que o
     formato não carrega.
     """
-    partes: list[tuple[str, str]] = []
+    partes: list[tuple[str, str, bool]] = []
     contados = 0
     sem_recorte = 0
     imagem_descartada = 0
@@ -829,17 +866,17 @@ def _partes(
             if flutua and hasattr(formato, "diagrama_ao_lado"):
                 # A figura à esquerda com o texto ao lado (S-624). Fora de grupo de alinhamento: um
                 # `<div>` em volta dela fecharia o fluxo, e o parágrafo seguinte não a contornaria.
-                partes.append(("", formato.diagrama_ao_lado(corrida, recorte, placement=placement)))
+                partes.append(("", formato.diagrama_ao_lado(corrida, recorte, placement=placement), False))
             elif flutua and alinhado is not None:
-                partes.append(("", alinhado(AO_LADO, corrida, recorte, placement=placement)))
+                partes.append(("", alinhado(AO_LADO, corrida, recorte, placement=placement), False))
             elif alinhado is not None:
                 # O formato que não agrupa parágrafo, e sabe alinhar a figura por conta própria (S-622).
-                partes.append(("", alinhado(efetivo, corrida, recorte, placement=placement)))
+                partes.append(("", alinhado(efetivo, corrida, recorte, placement=placement), False))
             else:
-                partes.append((efetivo, formato.diagrama(corrida, recorte, placement=placement)))
+                partes.append((efetivo, formato.diagrama(corrida, recorte, placement=placement), False))
             continue
-        partes.append((corrida.atributos.alinhamento, formato.corrida(corrida)))
-    return partes, contados, sem_recorte, imagem_descartada
+        partes.append((corrida.atributos.alinhamento, formato.corrida(corrida), corrida.atributos.estilo == "titulo"))
+    return _titulos_inteiros(partes, formato), contados, sem_recorte, imagem_descartada
 
 
 def _juntar(partes: Sequence[tuple[str, str]], formato: Formato) -> str:
