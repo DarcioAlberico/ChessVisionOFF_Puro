@@ -13,6 +13,7 @@ import threading
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 import chess
 
@@ -229,6 +230,34 @@ class ConstruirTests(unittest.TestCase):
         self.assertTrue(resultado.cancelada)
         self.assertEqual(0, resultado.ramos)
         self.assertFalse(self.arvore.exists(), "a árvore cancelada foi gravada")
+
+    def test_mais_bases_do_que_o_sqlite_anexa_de_uma_vez(self) -> None:
+        """Ele anexa dez. Numa máquina de doze núcleos, a gigabase e um torneio ao lado já são onze
+        pedaços -- e a falha vinha no fim da passada de meia hora."""
+        bases = []
+        for numero in range(23):
+            base = self.raiz / f"base{numero:02d}.pgn"
+            base.write_text(partida("1. e4 e5" if numero % 2 else "1. d4 d5", data=f"20{numero:02d}.01.01"), encoding="utf-8")
+            bases.append(base)
+        arv.construir(bases, self.arvore, workers=1)
+        resposta = arv.consultar(chess.Board().board_fen(), "w", ply=0, path=self.arvore)
+        por_lance = {ramo.lance: (ramo.partidas, ramo.ano_min, ramo.ano_max) for ramo in resposta.ramos}
+        self.assertEqual({"d4": (12, 2000, 2022), "e4": (11, 2001, 2021)}, por_lance)
+
+    def test_a_fusao_que_falha_deixa_a_arvore_que_havia(self) -> None:
+        self._construir(partida("1. e4 e5"))
+        antes = self.arvore.read_bytes()
+        with mock.patch.object(arv, "_gravar_meta", side_effect=sqlite3.OperationalError("disco cheio")), self.assertRaises(sqlite3.Error):
+            self._construir(partida("1. d4 d5"))
+        self.assertEqual(antes, self.arvore.read_bytes())
+        self.assertEqual([self.arvore.name, self.base.name], sorted(p.name for p in self.raiz.iterdir()))
+
+    def test_o_comentario_que_quebra_a_linha_num_colchete_nao_perde_lances(self) -> None:
+        self._construir(partida("1. e4 {no relógio\n[%clk 0:10:00]} e5 2. Nf3 {fim} *"))
+        tabuleiro = chess.Board()
+        tabuleiro.push_san("e4")
+        resposta = arv.consultar(tabuleiro.board_fen(), "b", ply=1, path=self.arvore)
+        self.assertEqual(["e5"], [ramo.lance for ramo in resposta.ramos])
 
     def test_a_profundidade_zero_e_recusada_na_porta(self) -> None:
         self.base.write_text(partida("1. e4"), encoding="utf-8")
