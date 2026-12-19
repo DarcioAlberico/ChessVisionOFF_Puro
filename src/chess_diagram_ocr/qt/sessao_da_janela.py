@@ -183,6 +183,8 @@ def fechar(janela: JanelaPrincipal, a0: Any) -> None:
     editadas = paginas_editadas(janela.painel.paginas, janela.painel.modelo)  # correções à mão (A7)
     if (perdidas and not confirmar_fechamento(janela, perdidas)) or (
         editadas and not dialogos.perguntar_descarte(janela, editadas, ao_fechar=True)
+    ) or (
+        janela.painel.perde_ao_trocar() and not dialogos.perguntar_substituir(janela, ao_fechar=True)  # a amostra, o item, o recorte
     ) or not janela.texto.confirmar_fechamento():  # o texto digitado e não gravado na aba Texto
         if a0 is not None:
             a0.ignore()

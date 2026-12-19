@@ -231,6 +231,7 @@ class PaginasEditadasTests(unittest.TestCase):
     class _Modelo:
         def __init__(self, page_key: tuple[str, int] | None, edits: bool) -> None:
             self.page_key = page_key
+            self.items: list[RecognizedDiagram] = []
             self.has_hand_edits = edits
             self.has_unsaved_hand_edits = edits  # a pergunta é sobre o que não foi gravado
 
@@ -257,6 +258,14 @@ class PaginasEditadasTests(unittest.TestCase):
         self.assertEqual(paginas_editadas(cache, self._Modelo(None, False)), [4])
         gravada.fen_edits[0] = "8/8/8/8/8/8/8/K6k"  # editada de novo depois de gravar
         self.assertEqual(paginas_editadas(cache, self._Modelo(None, False)), [3, 4])
+
+    def test_o_que_outro_modulo_diz_estar_por_gravar_tambem_conta_e_nao_e_expulso(self) -> None:
+        marcada = _results(0)
+        cache = PageResultsCache(1, por_gravar=lambda item: item is marcada.items[1])
+        for pagina in (marcada, _results(1), _results(2)):
+            cache.put(DOC, pagina)
+        self.assertEqual([(DOC, p) in cache for p in (0, 1, 2)], [True, False, True])
+        self.assertEqual(cache.pages_with_hand_edits(DOC), [0])
 
     def test_filtra_pelo_livro(self) -> None:
         cache = PageResultsCache()

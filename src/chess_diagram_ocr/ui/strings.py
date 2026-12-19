@@ -779,6 +779,14 @@ def frase_de_edicoes_nao_gravadas(paginas: Sequence[int], *, livro: str = "", ao
     )
 
 
+def frase_de_substituir(*, ao_fechar: bool = False) -> str:
+    """A pergunta antes de tirar do editor o que foi mudado à mão e não vai ao cache de página nenhuma."""
+    cabeca = "O diagrama aberto no Resultado tem mudanças feitas à mão que não foram gravadas."
+    if ao_fechar:
+        return f"{cabeca}\n\nFechar agora perde essas mudanças. Fechar mesmo assim?"
+    return f"{cabeca}\n\nTrocar o que está aberto perde essas mudanças. Trocar mesmo assim?"
+
+
 # ---------------------------------------------------- a caixa de falha e o rodapé (OCR_UI C2, A10)
 
 COPIAR = "Copiar"

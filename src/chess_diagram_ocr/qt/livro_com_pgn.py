@@ -186,7 +186,9 @@ class LivroComPgn(QObject):
         self.do_livro: list[lp.DiagramaDoLivro] = []
         """O livro inteiro casado pelas legendas, sem o modelo -- chega com o índice."""
         self._lendo: Path | None = None
-        self._da_pagina: dict[int, lp.DiagramaDoLivro] = {}
+        self._por_pagina: dict[int, dict[int, lp.DiagramaDoLivro]] = {}
+        """Por página lida, o nó do PGN de cada diagrama. A pergunta vem do editor, que volta a páginas
+        lidas antes: guardar só a última abria a partida da página errada."""
         """Os diagramas do livro casados com os reconhecidos da página na tela, por índice."""
         self._esperando: tuple[int, list[Any]] | None = None
         """A página lida enquanto o PGN ainda era lido: o índice que chega é aplicado a ela, e não
@@ -211,6 +213,7 @@ class LivroComPgn(QObject):
         if pdf == self._pdf:
             return
         self._pdf, self._pgn, self.indice, self._lendo, self.do_livro = pdf, None, None, None, []
+        self._por_pagina.clear()
         pgn = lp.pgn_associado(pdf) if pdf is not None else None
         if pgn is not None:
             self._ler(pgn)
@@ -218,6 +221,7 @@ class LivroComPgn(QObject):
     def _ler(self, pgn: Path) -> None:
         self._pgn = pgn
         self._lendo = pgn
+        self._por_pagina.clear()  # os nós são do PGN de antes
         pdf = self._pdf
         tarefa = manter_viva(Tarefa(lambda: _ler_o_livro(pgn, pdf), nome="PGN do livro"))
         fraco = weakref.ref(self)
@@ -319,7 +323,7 @@ class LivroComPgn(QObject):
     def aplicar(self, pagina: int, itens: Sequence[Any]) -> None:
         """A FEN do livro em cada diagrama reconhecido da página. Ver o docstring do módulo."""
         self._conferir_livro()
-        self._da_pagina = {}
+        self._por_pagina.pop(pagina, None)
         self._esperando = (pagina, list(itens)) if self.indice is None and self._lendo is not None and itens else None
         if self.indice is None or self._pdf is None or not itens:
             return
@@ -330,7 +334,7 @@ class LivroComPgn(QObject):
             return
         numero = pagina + 1
         casados = itens_da_pagina(diagramas, [getattr(i, "bbox_pdf", None) for i in itens], numero)
-        self._da_pagina = casados
+        self._por_pagina[pagina] = casados
         adotados, mantidos, discordam = 0, 0, []
         posicoes = [str(item.placement) for item in itens]
         for k, diagrama in casados.items():
@@ -407,7 +411,8 @@ class LivroComPgn(QObject):
     def estudar_na_arvore(self) -> None:
         """O diagrama selecionado no Resultado, aberto no Estudo com a árvore inteira do autor."""
         indice_do_item = int(self._painel.modelo.clamped_index()) if self._painel.modelo.items else -1
-        diagrama = self._da_pagina.get(indice_do_item)
+        chave = self._painel.modelo.page_key
+        diagrama = self._por_pagina.get(chave[1], {}).get(indice_do_item) if chave is not None else None
         if self.indice is None or diagrama is None or diagrama.no is None:
             self._dizer("O diagrama selecionado não tem nó no PGN do livro (carregue o PGN e leia a página).")
             return

@@ -741,6 +741,7 @@ class FiacaoTests(_JanelaComLivro):
 
     def test_gravar_uma_amostra_pinta_a_caixa_e_reconta_as_abas(self) -> None:
         janela = self.janela()
+        janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
         with mock.patch.object(janela.dataset, "reload") as releu, mock.patch.object(
             janela, "_atualizar_abas"
         ) as recontou:
@@ -2312,6 +2313,169 @@ class CorrecoesNaoGravadasTests(_JanelaComLivro):
         self.assertFalse(dialogos.perguntar_descarte(None, [0], ao_fechar=False))
         self.assertTrue(dialogos.perguntar_descarte(None, [0], ao_fechar=True))
         self.assertTrue(dialogos.perguntar_descarte(None, [], ao_fechar=False), "sem página não há o que perguntar")
+
+    def _pergunta(self, resposta: bool) -> mock._patch:
+        from chess_diagram_ocr.qt import dialogos
+
+        return mock.patch.object(dialogos, "perguntar_substituir", return_value=resposta)
+
+    def _corrigida(self) -> str:
+        from chess_diagram_ocr.ui import board_edit
+
+        return board_edit.set_piece(self._diagrama(0).placement, 27, "Q")
+
+    def _amostra(self, nome: str = "a.png") -> object:
+        from types import SimpleNamespace
+
+        import numpy as np
+
+        from chess_diagram_ocr.atomic_io import write_image
+
+        amostras = self.pasta / "samples"
+        amostras.mkdir(exist_ok=True)
+        write_image(amostras / nome, np.full((64, 64, 3), 200, np.uint8))
+        return SimpleNamespace(
+            filename=nome, placement="8/8/8/8/8/8/8/K6k", side_to_move="w", detection_source="", source_pdf="",
+            image_path=lambda pasta: Path(pasta) / nome,
+        )
+
+    def test_voltar_a_pagina_e_clicar_na_caixa_seleciona_e_nao_rele(self) -> None:
+        """A janela esquecia os diagramas da página restaurada: o clique a lia de novo por cima da correção."""
+        janela = self.janela()
+        itens = [self._diagrama(0), self._diagrama(1)]
+        janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), itens, None)
+        janela.painel._tabuleiro_mudou(self._corrigida())
+        for pagina in (1, 0):
+            janela.pdf.ir_para_pagina(pagina)
+            self.app.processEvents()
+            self._esperar_o_detector(janela)
+        with mock.patch.object(janela, "ler_pagina") as leitura:
+            janela._clicou_na_caixa(1)
+            janela._ler_a_caixa_clicada()
+        leitura.assert_not_called()
+        self.assertEqual(1, janela.painel.lista.currentRow())
+        self.assertEqual(self._corrigida(), janela.painel.modelo.fen_at(0))
+
+    def test_reler_a_pagina_corrigida_pergunta_antes_de_trocar(self) -> None:
+        janela = self.janela()
+        self._editar(janela)
+        with self._pergunta(False) as pergunta:
+            janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
+        pergunta.assert_called_once()
+        self.assertEqual(self._corrigida(), janela.painel.modelo.fen_at(0), "respondeu Não e a correção sumiu")
+        with self._pergunta(True):
+            janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
+        self.assertEqual(self._diagrama(0).placement, janela.painel.modelo.fen_at(0))
+
+    def test_a_amostra_corrigida_e_nao_gravada_pergunta_em_toda_saida(self) -> None:
+        """Ela não vai ao cache de página nenhuma: o que a tirasse da tela a perdia calado."""
+        janela = self.janela()
+        janela._abrir_amostra(self._amostra())
+        with self._pergunta(False) as pergunta:
+            janela._abrir_amostra(self._amostra("b.png"))
+        pergunta.assert_not_called()  # aberta e não mexida: nada a perder
+        janela.painel._tabuleiro_mudou(self._corrigida())
+        with self._pergunta(False) as pergunta:
+            janela._abrir_amostra(self._amostra())
+            janela._chegou_a_area([self._diagrama(0)])
+            janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
+            self.assertFalse(self._fechar(janela))
+        self.assertEqual(4, pergunta.call_count)
+        self.assertEqual(("b.png", self._corrigida()), (janela.painel.modelo.editing_sample, janela.painel.modelo.fen_at(0)))
+        with self._pergunta(True):
+            self.assertTrue(self._fechar(janela))
+
+    def test_virar_a_pagina_nao_tira_da_tela_a_amostra_corrigida(self) -> None:
+        janela = self.janela()
+        janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
+        janela._abrir_amostra(self._amostra())
+        janela.painel._tabuleiro_mudou(self._corrigida())
+        for pagina in (1, 0):
+            janela.pdf.ir_para_pagina(pagina)
+            self.app.processEvents()
+            self._esperar_o_detector(janela)
+        self.assertEqual("a.png", janela.painel.modelo.editing_sample)
+
+    def test_a_marca_impressa_por_gravar_conta_como_trabalho(self) -> None:
+        """Até o Salvar a marca só existe na memória, presa ao diagrama: fechar a perdia sem pergunta."""
+        from chess_diagram_ocr import marcas_de_casa as mc
+        from chess_diagram_ocr.qt import dialogos
+        from chess_diagram_ocr.ui.page_results import paginas_editadas
+
+        janela = self.janela()
+        janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
+        janela.painel._marcas_mudaram(mc.MarcasDoDiagrama().alternar_casa(mc.X, "d4"))
+        with mock.patch.object(dialogos, "perguntar_descarte", return_value=False) as pergunta:
+            self.assertFalse(self._fechar(janela))
+        self.assertEqual([0], pergunta.call_args.args[1])
+        janela.painel.lembrar_pagina()
+        self.assertEqual([0], janela.painel.paginas.pages_with_hand_edits())
+        janela.painel.anotacoes.gravou_amostra(janela.painel.modelo.items[0], self._amostra().image_path(self.pasta / "samples"))
+        self.assertEqual([], paginas_editadas(janela.painel.paginas, janela.painel.modelo))
+
+    def test_virar_a_pagina_e_voltar_nao_muda_a_rota_do_rotulo(self) -> None:
+        """O segundo leitor e o PGN do livro sumiam na volta, e o `labels.csv` dizia `ocr-corrigido`."""
+        janela = self.janela()
+        janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0), self._diagrama(1)], None)
+        modelo, corrigida = janela.painel.modelo, self._corrigida()
+        modelo.mark_second_opinion(0, corrigida, reader="leitor")
+        modelo.mark_from_book(1, corrigida, "w", note="5.dxc5")
+        antes = [modelo.label_route(i, corrigida) for i in (0, 1)]
+        for pagina in (1, 0):
+            janela.pdf.ir_para_pagina(pagina)
+            self.app.processEvents()
+            self._esperar_o_detector(janela)
+        self.assertEqual(antes, [modelo.label_route(i, corrigida) for i in (0, 1)])
+        self.assertEqual({1: "5.dxc5"}, modelo.from_book)
+
+    def test_gravar_um_recorte_de_area_nao_pinta_o_diagrama_da_pagina(self) -> None:
+        janela = self.janela()
+        janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
+        janela._chegou_a_area([self._diagrama(0)])
+        janela.painel.salvou.emit(0)
+        self.assertEqual({}, janela._salvos)
+        janela._clicou_na_caixa(0)
+        self.assertEqual((str(self.livro), 0), janela.painel.modelo.page_key, "o clique traz os diagramas da página de volta")
+        janela.painel.salvou.emit(0)
+        self.assertEqual({0: {0}}, janela._salvos)
+
+    def test_o_menu_nao_grava_com_a_gravacao_trancada(self) -> None:
+        """A tranca desligava os botões, e o Ctrl+S do menu gravava assim mesmo."""
+        janela = self.janela()
+        self._editar(janela)
+        servico = janela.painel._servico
+        with mock.patch.object(servico, "save_sample", create=True) as gravacao:
+            janela.painel.trancar_gravacao(True)
+            janela.painel.salvar_atual()
+            janela.painel.salvar_todos()
+            janela.painel.trancar_gravacao(False)
+            janela._trancar(False, quem="treino")
+            janela.painel.salvar_atual()
+            janela.painel.salvar_todos()
+        gravacao.assert_not_called()
+
+    def test_esvaziar_o_tabuleiro_e_desfazivel_pelo_menu(self) -> None:
+        """Quem recebe o Ctrl+Z é o painel editado por último, e esvaziar não contava como edição."""
+        janela = self.janela()
+        janela._chegaram_itens(AncoraDaTela.de(janela._pdf, 0), [self._diagrama(0)], None)
+        antes = janela.painel.edicao
+        janela.painel.limpar_tabuleiro()
+        self.assertGreater(janela.painel.edicao, antes)
+        antes = janela.painel.edicao
+        janela.painel.campo_fen.setText(self._corrigida())
+        janela.painel.aplicar_fen()
+        self.assertGreater(janela.painel.edicao, antes)
+
+    def test_abrir_o_mais_recente_abre_o_livro_anterior_e_nao_o_que_ja_esta_aberto(self) -> None:
+        janela = self.janela()
+        outro = _livro(self.pasta, "outro.pdf")
+        janela.abrir_pdf(outro)
+        self.app.processEvents()
+        with mock.patch.object(janela, "abrir_pdf") as abriu:
+            janela._abrir_o_mais_recente()
+        self._esperar_o_detector(janela)
+        self._esperar_o_cache(janela)
+        self.assertEqual(self.livro.resolve(), abriu.call_args.args[0].resolve())
 
     @pytest.mark.xfail(strict=True, reason="o comportamento antigo (A7): fechar não perguntava pelas correções")
     def test_sabotagem_fechar_ignorava_as_correcoes(self) -> None:

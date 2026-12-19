@@ -104,6 +104,11 @@ class MarcasDoEditor:
         registro = self._registro(item)
         return registro is not None and bool(registro.chave)
 
+    def por_gravar(self, item: object) -> bool:
+        """Se há marca neste diagrama que só existe aqui: fechar ou largar a página a perde."""
+        registro = self._registro(item)
+        return registro is not None and not registro.chave and not registro.marcas.vazia
+
     # ------------------------------------------------------------------------------ mudança
 
     def mudar(self, item: object, marcas: mc.MarcasDoDiagrama) -> bool:

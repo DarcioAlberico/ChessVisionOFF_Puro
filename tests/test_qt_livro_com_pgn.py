@@ -65,7 +65,7 @@ def _pdf(caminho: Path) -> Path:
 class _Painel:
     def __init__(self) -> None:
         self.adotados: list[tuple[int, str, str, str]] = []
-        self.modelo = SimpleNamespace(items=[], clamped_index=lambda: 0)
+        self.modelo = SimpleNamespace(items=[], clamped_index=lambda: 0, page_key=("livro.pdf", 0))
 
     def adotar_do_livro(self, indice: int, item: object, placement: str, lado: str, nota: str) -> bool:
         self.adotados.append((indice, placement, lado, nota))
@@ -250,6 +250,22 @@ class LivroComPgnTests(unittest.TestCase):
         assert no is not None
         self.assertEqual(DEPOIS_DE_C5, no.board().board_fen())
         self.assertEqual("dxc5", jogo.end().san(), "a partida vai inteira, e não só até o diagrama")
+
+
+    def test_estudar_usa_a_pagina_do_editor_e_nao_a_ultima_lida(self) -> None:
+        """Ler a 1, ler a 2 e voltar à 1 abria a partida no diagrama da 2."""
+        self._com_pgn()
+        self.livro.aplicar(0, [_item(DEPOIS_DE_C5)])
+        self.livro.aplicar(1, [_item(DEPOIS_DE_DXC5)])
+        self.painel.modelo.items = [object()]
+        self.painel.modelo.page_key = (str(self.pdf), 0)
+        self.livro.estudar_na_arvore()
+        jogo, _caminho = self.estudo.abrir_no_livro.call_args.args
+        self.assertEqual("1", jogo.headers["Page"])
+        self.painel.modelo.page_key = None
+        self.estudo.abrir_no_livro.reset_mock()
+        self.livro.estudar_na_arvore()
+        self.estudo.abrir_no_livro.assert_not_called()
 
 
 @unittest.skipUnless(TEM_PYQT, MOTIVO)

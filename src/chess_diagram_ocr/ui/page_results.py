@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -49,6 +49,7 @@ __all__ = [
 
 if TYPE_CHECKING:  # pragma: no cover - só para os tipos
     from chess_diagram_ocr.service import RecognitionOrigin, RecognizedDiagram
+    from chess_diagram_ocr.ui.editor_model import DiagramEditorModel, OutrosLeitores
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,10 @@ class PageResults:
     Não é redundante com `page_index`. A chave do cache guarda o **caminho** do documento, e o
     que a amostra grava é o **nome** do arquivo -- ver `RecognitionOrigin.sample_fields`."""
 
+    leitores: OutrosLeitores | None = None
+    """O que a segunda opinião, a Net e o PGN do livro disseram destes diagramas. Sem ele, voltar à
+    página trocava a rota com que o rótulo é gravado."""
+
     def __post_init__(self) -> None:
         if not (len(self.items) == len(self.fen_edits) == len(self.side_edits)):
             raise ValueError(
@@ -145,12 +150,21 @@ class PageResults:
 class PageResultsCache:
     """Cache LRU de `PageResults`, com chave `(documento, página)`."""
 
-    def __init__(self, max_pages: int = DEFAULT_MAX_CACHED_PAGES) -> None:
+    def __init__(
+        self, max_pages: int = DEFAULT_MAX_CACHED_PAGES, *, por_gravar: Callable[[object], bool] = lambda _item: False
+    ) -> None:
+        """`por_gravar` diz se um diagrama tem trabalho que este módulo não vê: as marcas impressas
+        (`ui/marcas_do_editor`), que até o Salvar só existem na memória, presas a ele."""
         self.max_pages = max(1, int(max_pages))
+        self.por_gravar = por_gravar
         self._entries: OrderedDict[tuple[str, int], PageResults] = OrderedDict()
 
     def __len__(self) -> int:
         return len(self._entries)
+
+    def tem_trabalho(self, pagina: PageResults | DiagramEditorModel) -> bool:
+        """Correção **ou marca** feita à mão e ainda não gravada, numa página guardada ou no editor."""
+        return pagina.has_unsaved_hand_edits or any(self.por_gravar(item) for item in pagina.items)
 
     def __contains__(self, key: tuple[str, int]) -> bool:
         return key in self._entries
@@ -183,7 +197,7 @@ class PageResultsCache:
                 (
                     chave
                     for chave, guardada in self._entries.items()
-                    if chave != key and not guardada.has_unsaved_hand_edits
+                    if chave != key and not self.tem_trabalho(guardada)
                 ),
                 None,
             )
@@ -207,7 +221,7 @@ class PageResultsCache:
         return sorted(
             pagina
             for (documento, pagina), guardada in self._entries.items()
-            if (document is None or documento == document) and guardada.has_unsaved_hand_edits
+            if (document is None or documento == document) and self.tem_trabalho(guardada)
         )
 
     def params_of(self, document: str, page_index: int) -> PageOcrParams | None:
@@ -247,17 +261,16 @@ class PageResultsCache:
         self._entries.clear()
 
 
-def paginas_editadas(cache: PageResultsCache, modelo: Any, document: str | None = None) -> list[int]:
+def paginas_editadas(cache: PageResultsCache, modelo: DiagramEditorModel, document: str | None = None) -> list[int]:
     """Páginas com correção à mão ainda só na memória: as do cache e a que está no editor (A7).
 
     O editor guarda a página no cache **ao virar** (`lembrar_pagina`), então a página que está na
     tela pode não estar lá ainda; sem esta segunda pergunta a janela fecharia sobre a única
-    correção que ainda não foi copiada para lugar nenhum. `modelo` é um `DiagramEditorModel`
-    (`page_key`, `has_hand_edits`), passado como objeto para este módulo não importá-lo.
+    correção que ainda não foi copiada para lugar nenhum.
     """
     paginas = set(cache.pages_with_hand_edits(document))
-    chave = getattr(modelo, "page_key", None)
-    if chave is not None and getattr(modelo, "has_unsaved_hand_edits", False):
+    chave = modelo.page_key
+    if chave is not None and cache.tem_trabalho(modelo):
         if document is None or chave[0] == document:
             paginas.add(int(chave[1]))
     return sorted(paginas)
