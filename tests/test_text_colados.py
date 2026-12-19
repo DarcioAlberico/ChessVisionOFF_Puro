@@ -227,6 +227,38 @@ class CortarPeloPingoTests(unittest.TestCase):
         self.assertEqual(22, i.y1, "o pingo foi junto com a haste")
         self.assertLessEqual(i.largura, 12)
 
+    def test_o_corte_cai_no_meio_do_vao_dos_dois_lados(self) -> None:
+        img, caixas = self._folha()
+        hi = cortar_pelo_pingo(img, caixas, escala=27, ler=self._ler("i"))[:2]
+        self.assertEqual([Caixa(8, 20, 30, 51), Caixa(30, 22, 40, 51)], hi)
+        espelho = [Caixa(200 - c.x2, c.y1, 200 - c.x1, c.y2) for c in caixas]  # `ih`: a letra que sobra fica à direita
+        ih = cortar_pelo_pingo(img[:, ::-1], espelho, escala=27, ler=self._ler("i"))[:2]
+        self.assertEqual([Caixa(160, 22, 171, 51), Caixa(171, 20, 192, 51)], ih)
+
+    def test_cada_pingo_corta_a_sua_caixa(self) -> None:
+        img, caixas = self._folha()
+        ao_lado = [Caixa(c.x1 + 200, c.y1, c.x2 + 200, c.y2) for c in caixas]
+        um = cortar_pelo_pingo(img, caixas, escala=27, ler=self._ler("i"))
+        dois = cortar_pelo_pingo(np.hstack([img, img]), [*caixas, *ao_lado], escala=27, ler=self._ler("i"))
+        self.assertEqual([*um, *(Caixa(c.x1 + 200, c.y1, c.x2 + 200, c.y2) for c in um)], dois)
+
+    def test_o_ponto_que_nao_flutua_sobre_a_letra_nao_e_pingo(self) -> None:
+        """O ponto final da linha de cima, a sujeira alta demais e a mancha ao pé da letra."""
+        for nome, y, vizinha in (
+            ("ponto da linha de cima", 22, [Caixa(41, 7, 51, 27)]),
+            ("alto demais", 12, []),
+            ("ao pé", 43, []),
+        ):
+            with self.subTest(nome):
+                img, (base, _pingo, *letras) = self._folha()
+                caixas = [base, Caixa(33, y, 38, y + 5), *letras, *vizinha]
+                self.assertEqual(caixas, cortar_pelo_pingo(img, caixas, escala=27, ler=self._ler("i")))
+
+    def test_sem_caixa_ou_sem_escala_nada_muda(self) -> None:
+        img, caixas = self._folha()
+        self.assertEqual([], cortar_pelo_pingo(img, [], escala=27, ler=self._ler("i")))
+        self.assertEqual(caixas, cortar_pelo_pingo(img, caixas, escala=0, ler=self._ler("i")))
+
     def test_sem_o_classificador_ler_i_nada_muda(self) -> None:
         img, caixas = self._folha()
         self.assertEqual(caixas, cortar_pelo_pingo(img, caixas, escala=27, ler=self._ler("l")))
