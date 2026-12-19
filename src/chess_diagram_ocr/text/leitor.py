@@ -1915,6 +1915,59 @@ def _na_mesma_linha(do_glifo: _boxes.Caixa, do_leitor: _boxes.Caixa) -> bool:
     )
 
 
+def _pedacos_da_reserva(palavras: Sequence[_tesseract.Palavra]) -> tuple[list[list[_tesseract.Palavra]], list[_boxes.Caixa]]:
+    """As palavras da folha por linha, partidas no vão das colunas, e a caixa de cada pedaço."""
+    grupos: dict[tuple[int, int, int], list[_tesseract.Palavra]] = {}
+    for palavra in palavras:
+        grupos.setdefault((palavra.bloco, palavra.paragrafo, palavra.linha), []).append(palavra)
+    pedacos = [pedaco for g in grupos.values() for pedaco in _partida_no_vao(g)]
+    caixas = [
+        _boxes.Caixa(
+            min(p.caixa[0] for p in grupo),
+            min(p.caixa[1] for p in grupo),
+            max(p.caixa[2] for p in grupo),
+            max(p.caixa[3] for p in grupo),
+        )
+        for grupo in pedacos
+    ]
+    return (pedacos, caixas)
+
+
+def _tokens_da_reserva(
+    pedacos: Sequence[Sequence[_tesseract.Palavra]],
+    caixas: Sequence[_boxes.Caixa],
+    cruas_do_glifo: Sequence[_Cru],
+    existe: Callable[[str], bool],
+) -> list[list[_fusao.Token]]:
+    """Cada pedaço fundido com a linha do glifo que é só dele; sem par, os tokens do leitor de linha."""
+    pares = [next((i for i, c in enumerate(cruas_do_glifo) if _na_mesma_linha(c.caixa, caixa)), None) for caixa in caixas]
+    tokens: list[list[_fusao.Token]] = []
+    for grupo, i_par in zip(pedacos, pares, strict=True):
+        confiancas = _tesseract.confiancas_por_token(grupo)
+        texto = " ".join(p.texto for p in grupo)
+        # A linha do glifo que cobre dois pedaços não é par de nenhum: fundida com cada um, ela sairia inteira duas vezes.
+        par = cruas_do_glifo[i_par] if i_par is not None and pares.count(i_par) == 1 else None
+        if par is not None:
+            tokens.append(_fusao.fundir(par.texto, texto, existe=existe, confiancas_do_leitor=confiancas))
+        else:
+            tokens.append(
+                [_fusao.Token(t, "outro", t, c) for t, c in zip(texto.split(), confiancas, strict=True)]
+            )
+    return tokens
+
+
+def _crua_da_reserva(caixa: _boxes.Caixa, linha: Sequence[_fusao.Token], marcados: frozenset[int]) -> _Cru:
+    return _Cru(
+        texto=_fusao.texto_fundido(linha),
+        caixa=caixa,
+        confianca=min((t.confianca for t in linha if t.confianca is not None), default=0.0),
+        procedencia=menos_confiavel(["glifo" if t.origem == "glifo" else LEITOR_DE_LINHA for t in linha]),
+        revisar_em=_fusao.intervalos_de(linha, marcados),
+        procedencia_em=trechos_de_procedencia((t.texto, "glifo" if t.origem == "glifo" else LEITOR_DE_LINHA) for t in linha),
+        confianca_em=trechos_de_confianca((t.texto, t.confianca) for t in linha),
+    )
+
+
 def _linhas_da_reserva(
     imagem: np.ndarray,
     retangulos: Sequence[Retangulo],
@@ -1934,44 +1987,12 @@ def _linhas_da_reserva(
     palavras, falha = leitor.ler_folha(_com_diagramas_em_branco(_imagem_do_leitor(imagem, dpi), retangulos), lingua=lingua, dpi=dpi)
     if falha or not palavras:
         return ([], falha)
-    grupos: dict[tuple[int, int, int], list[_tesseract.Palavra]] = {}
-    for palavra in palavras:
-        grupos.setdefault((palavra.bloco, palavra.paragrafo, palavra.linha), []).append(palavra)
-    pedacos = [pedaco for g in grupos.values() for pedaco in _partida_no_vao(g)]
-    caixas = [
-        _boxes.Caixa(
-            min(p.caixa[0] for p in grupo),
-            min(p.caixa[1] for p in grupo),
-            max(p.caixa[2] for p in grupo),
-            max(p.caixa[3] for p in grupo),
-        )
-        for grupo in pedacos
-    ]
-    pares = [next((i for i, c in enumerate(cruas_do_glifo) if _na_mesma_linha(c.caixa, caixa)), None) for caixa in caixas]
-    tokens: list[list[_fusao.Token]] = []
-    for grupo, i_par in zip(pedacos, pares, strict=True):
-        confiancas = _tesseract.confiancas_por_token(grupo)
-        texto = " ".join(p.texto for p in grupo)
-        # A linha do glifo que cobre dois pedaços não é par de nenhum: fundida com cada um, ela sairia inteira duas vezes.
-        par = cruas_do_glifo[i_par] if i_par is not None and pares.count(i_par) == 1 else None
-        if par is not None:
-            tokens.append(_fusao.fundir(par.texto, texto, existe=existe, confiancas_do_leitor=confiancas))
-        else:
-            tokens.append(
-                [_fusao.Token(t, "outro", t, c) for t, c in zip(texto.split(), confiancas, strict=True)]
-            )
+    pedacos, caixas = _pedacos_da_reserva(palavras)
+    tokens = _tokens_da_reserva(pedacos, caixas, cruas_do_glifo, existe)
     marcadas = _fusao.marcar(tokens, existe=existe) if marca_por_palavra else [frozenset[int]() for _ in tokens]
     return (
         [
-            _Cru(
-                texto=_fusao.texto_fundido(linha),
-                caixa=caixa,
-                confianca=min((t.confianca for t in linha if t.confianca is not None), default=0.0),
-                procedencia=menos_confiavel(["glifo" if t.origem == "glifo" else LEITOR_DE_LINHA for t in linha]),
-                revisar_em=_fusao.intervalos_de(linha, marcados),
-                procedencia_em=trechos_de_procedencia((t.texto, "glifo" if t.origem == "glifo" else LEITOR_DE_LINHA) for t in linha),
-                confianca_em=trechos_de_confianca((t.texto, t.confianca) for t in linha),
-            )
+            _crua_da_reserva(caixa, linha, marcados)
             for caixa, linha, marcados in zip(caixas, tokens, marcadas, strict=True)
             if linha and not _e_lixo_da_reserva(linha, existe)
         ],

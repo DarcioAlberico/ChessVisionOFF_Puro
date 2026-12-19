@@ -316,8 +316,12 @@ class TamanhoDaJanelaTests(unittest.TestCase):
     decomposição antes de lê-la seria colidir com ela.
     """
 
-    LIMITE = 1856
+    LIMITE = 1864
     """Linhas de `qt/janela.py`. Ver o docstring da classe antes de mudar.
+
+    **1.856 -> 1.864 em 2026-12-19**: a janela pergunta antes de uma leitura nova passar por cima da correção, lembra
+    os diagramas da página restaurada e carimba «salvo» na página do editor. Quem decide é o painel
+    (`pode_trocar`, `selecionar_da_pagina`); aqui ficam as chamadas.
 
     **1.850 e 2.299 -> 1.856 na integração com a Solidez (2026-11-11)**: as três fatias da S-31 deste ramo tiraram da
     janela a sessão, a montagem e a tabela de comandos; a `main` mexeu nos mesmos métodos (S-800, S-826, S-867,

@@ -844,6 +844,23 @@ class PainelDeResultado(QWidget):
             self.limpar()
             self.estado.emit(f"Página {pagina + 1}: sem reconhecimento ainda. Rode o OCR.")
 
+    def selecionar_da_pagina(self, pagina: int, itens: Sequence[RecognizedDiagram], indice: int) -> bool:
+        """Seleciona um diagrama lido desta página, trazendo-a de volta se o editor mostra um recorte ou uma amostra.
+
+        `False`: a pessoa quis ficar com o que estava aberto.
+        """
+        chave = (self._documento(), pagina)
+        if self.modelo.page_key != chave:
+            if not self.pode_trocar():
+                return False
+            self.lembrar_pagina()
+            self.modelo.clear()
+            self.restaurar_pagina(pagina)
+            if self.modelo.page_key != chave:  # a página já tinha saído do cache
+                self.carregar_pagina(itens, chave=chave[0], pagina=pagina)
+        self.lista.setCurrentRow(indice)
+        return True
+
     def descartar_livro(self, documento: str) -> None:
         """Esquece o que foi lido daquele livro. Chamado ao abrir outro."""
         self.paginas.discard_document(documento)

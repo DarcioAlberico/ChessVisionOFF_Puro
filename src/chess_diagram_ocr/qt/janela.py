@@ -1434,27 +1434,12 @@ class JanelaPrincipal(QMainWindow):
         """
         acao = decide_box_click(recognized_count=len(self._itens), index=indice)
         if acao is BoxClick.SELECT:
-            if self._trazer_a_pagina_ao_editor():
-                self.painel.lista.setCurrentRow(indice)
+            if self.painel.selecionar_da_pagina(self.pdf.page_index, self._itens, indice):
                 self._focar_aba(self.painel)
             return
         # Adiada, e não imediata: ver `_leitura_adiada`. Um duplo clique a cancela.
         self._caixa_a_ler = indice
         self._leitura_adiada.start(QApplication.doubleClickInterval())
-
-    def _trazer_a_pagina_ao_editor(self) -> bool:
-        """Os diagramas lidos desta página no Resultado, se ele mostra outra coisa (um recorte, uma amostra)."""
-        chave = (self._chave_do_documento(), self.pdf.page_index)
-        if self.painel.modelo.page_key == chave:
-            return True
-        if not self.painel.pode_trocar():
-            return False
-        self.painel.lembrar_pagina()
-        self.painel.modelo.clear()
-        self.painel.restaurar_pagina(chave[1])
-        if self.painel.modelo.page_key != chave:  # a página já tinha saído do cache
-            self.painel.carregar_pagina(self._itens, chave=chave[0], pagina=chave[1])
-        return True
 
     def _ler_a_caixa_clicada(self) -> None:
         """O intervalo do duplo clique passou sem segundo aperto: era um clique, e ele lê."""
@@ -1474,8 +1459,7 @@ class JanelaPrincipal(QMainWindow):
         self._leitura_adiada.stop()
         self._caixa_a_ler = None
         if decide_box_click(recognized_count=len(self._itens), index=indice) is BoxClick.SELECT:
-            if self._trazer_a_pagina_ao_editor():
-                self.painel.lista.setCurrentRow(indice)
+            if self.painel.selecionar_da_pagina(self.pdf.page_index, self._itens, indice):
                 self._levar_ao_estudo()
             return
         self._estudar_ao_ler = (self.pdf.page_index, indice)
