@@ -197,6 +197,14 @@ class ArquivoTests(unittest.TestCase):
         assert entrada is not None
         self.assertEqual((entrada["amostra"], entrada["recorte"]), ("a.png", "inteira"))
 
+    def test_a_amostra_acha_a_anotacao_feita_pela_imagem_de_origem(self) -> None:
+        """O Resultado abre a amostra pelo PNG de `samples/`; a importação anotou a imagem de origem."""
+        arquivo = mc.ArquivoDeMarcas(self.caminho)
+        arquivo.gravar("origem", self.marcas, amostra="a.png")
+        self.assertEqual(arquivo.chave_da_amostra("a.png"), "origem")
+        self.assertIsNone(arquivo.chave_da_amostra("b.png"))
+        self.assertIsNone(arquivo.chave_da_amostra(""), "nome vazio casaria com a anotação ainda sem amostra")
+
 
 class ChaveTests(unittest.TestCase):
     def test_mesmo_conteudo_mesma_chave_em_qualquer_pasta(self) -> None:

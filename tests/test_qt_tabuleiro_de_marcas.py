@@ -63,6 +63,32 @@ class GestosTests(unittest.TestCase):
 
     # --------------------------------------------------------------------- marca de casa
 
+    def test_o_clique_de_um_espelho_segue_a_ferramenta(self) -> None:
+        """`pressionar` é o clique do recorte ao lado, no Resultado: com marca de casa na mão, anota."""
+        self.tabuleiro.definir_ferramenta(mc.X)
+        self.tabuleiro.pressionar(E4)
+        self.assertEqual(self.tabuleiro.marcas().casas, {"e4": mc.X})
+        self.tabuleiro.definir_ferramenta(mc.SETA)
+        self.tabuleiro.pressionar(E2)
+        self.assertEqual(self.tabuleiro.marcas().casas, {"e4": mc.X}, "traço precisa de arrasto, não de clique")
+        self.assertEqual(self.tabuleiro.posicao(), INICIAL)
+        self.tabuleiro.definir_ferramenta(None)
+        self.tabuleiro.pressionar(E2)
+        self.assertEqual(self.tabuleiro.modelo.selected, E2, "sem marca na mão é o gesto do editável")
+
+    def test_a_peca_que_a_marca_tira_vem_avisada(self) -> None:
+        """`esvaziando_por_marca` é o que junta peça e marca num passo do desfazer do Resultado:
+        vale dentro do `posicao_mudou` do gesto de marca, e só nele."""
+        vistos: list[bool] = []
+        self.tabuleiro.posicao_mudou.connect(lambda _posicao: vistos.append(self.tabuleiro.esvaziando_por_marca()))
+        self.tabuleiro.definir_ferramenta(mc.X)
+        self.clicar(self.centro(E2))
+        self.tabuleiro.definir_ferramenta(None)
+        self.tabuleiro.definir_pincel("Q")
+        self.clicar(self.centro(E4))
+        self.assertEqual(vistos, [True, False])
+        self.assertFalse(self.tabuleiro.esvaziando_por_marca())
+
     def test_clique_com_ferramenta_poe_e_tira_a_marca_e_emite(self) -> None:
         self.tabuleiro.definir_ferramenta(mc.ESTRELA_PRETA)
         self.clicar(self.centro(E4))

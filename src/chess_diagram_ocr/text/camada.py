@@ -56,6 +56,7 @@ do que foi lido -- volta a ser desenhado pela linha, exatamente como antes.
 
 from __future__ import annotations
 
+import stat
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -413,14 +414,25 @@ def identidade_do_documento(doc: object) -> tuple[str, float] | None:
     sem memória -- e a conta volta a ser a de antes, que é correta e só é lenta.
 
     O `mtime` entra na chave porque um PDF reescrito no lugar é outro livro com o mesmo nome.
+
+    **Nome não vazio não quer dizer arquivo** (2026-11-22). `fitz.open("pdf", dados)` -- como
+    `djvu_io` abre todo livro DjVu -- toma o `"pdf"` por nome de arquivo, e `doc.name` sai `'pdf'`. O
+    `stat` relativo achava a pasta `PDF/` do checkout (o Windows não separa caixa), e todo livro de
+    bytes ganhava a mesma chave. Daí as duas travas: o documento com `stream` veio da memória e não
+    tem identidade, e o nome só vale se for um arquivo comum.
     """
+    if getattr(doc, "stream", None) is not None:
+        return None
     nome = str(getattr(doc, "name", "") or "")
     if not nome:
         return None
     try:
-        return nome, Path(nome).stat().st_mtime
+        estado = Path(nome).stat()
     except OSError:  # pragma: no cover - arquivo sumiu entre abrir e perguntar
         return None
+    if not stat.S_ISREG(estado.st_mode):
+        return None
+    return nome, estado.st_mtime
 
 
 def documento_registra(

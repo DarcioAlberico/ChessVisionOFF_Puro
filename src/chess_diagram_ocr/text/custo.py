@@ -119,6 +119,7 @@ ETAPAS: tuple[Etapa, ...] = (
         (
             "chess_diagram_ocr.text.boxes:caixas_de_caractere",
             "chess_diagram_ocr.text.boxes:unir_pingos",
+            "chess_diagram_ocr.text.boxes:unir_serifas",
             "chess_diagram_ocr.text.boxes:excluir_diagramas",
             "chess_diagram_ocr.text.empilhados:unir",
             "chess_diagram_ocr.text.empilhados:barras",

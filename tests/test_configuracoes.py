@@ -110,6 +110,67 @@ class TabelaTests(unittest.TestCase):
         self.assertEqual(novo.engine, antigo.engine)
 
 
+def _par_de_glifos(caso: unittest.TestCase) -> tuple[Path, Path]:
+    """`(pesos, metadado)` da mesma rodada, de brinquedo: a conferência é por hash, sem `torch`."""
+    from chess_diagram_ocr.text import modelo
+
+    pasta = pasta_temporaria(caso)
+    pesos = pasta / "meu_classificador.pt"
+    pesos.write_bytes(b"pesos de caractere")
+    meta = pasta / "char_meta.json"
+    meta.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "idx_to_char": {"0": "a", "1": "b"},
+                "num_classes": 2,
+                "temperatura": 2.0,
+                "modelo_sha256": modelo.impressao_do_arquivo(pesos),
+                "classes_sha256": modelo.impressao_das_classes({0: "a", 1: "b"}),
+                "treinado_em": "2026-01-01T00:00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    alvo = mock.patch.object(modelo, "CAMINHO_PADRAO_META", meta)
+    alvo.start()
+    caso.addCleanup(alvo.stop)
+    return pesos, meta
+
+
+class RecusaTests(unittest.TestCase):
+    """O que a janela não grava como está (2026-11-22).
+
+    O campo «Modelo de glifos» aceitava qualquer `.pt`: o classificador de peças do diagrama foi
+    gravado nele, e o erro só apareceu na primeira folha lida.
+    """
+
+    def test_os_padroes_de_fabrica_gravam(self) -> None:
+        self.assertIsNone(configuracoes.recusa(preferencias.Settings()))
+
+    def test_o_pt_da_rodada_do_metadado_grava(self) -> None:
+        pesos, _meta = _par_de_glifos(self)
+        configuracao = configuracoes.trocar(preferencias.Settings(), {"ocr.glyph_model": str(pesos)})
+        self.assertIsNone(configuracoes.recusa(configuracao))
+
+    def test_o_pt_de_outro_modelo_e_recusado_e_diz_como_voltar_ao_de_fabrica(self) -> None:
+        _par_de_glifos(self)
+        pecas = pasta_temporaria(self) / "piece_classifier.pt"
+        pecas.write_bytes(b"pesos do classificador de pecas")
+        configuracao = configuracoes.trocar(preferencias.Settings(), {"ocr.glyph_model": str(pecas)})
+        recusado = configuracoes.recusa(configuracao)
+        assert recusado is not None
+        campo, motivo = recusado
+        self.assertEqual(campo.chave, "ocr.glyph_model")
+        self.assertIn("piece_classifier.pt", motivo)
+        self.assertIn("vazio", motivo)
+
+    def test_toda_conferencia_e_de_um_campo_da_janela(self) -> None:
+        chaves = {campo.chave for campo in configuracoes.CAMPOS}
+        self.assertTrue(configuracoes.CONFERENCIAS, "a tabela de conferências ficou vazia")
+        self.assertLessEqual(set(configuracoes.CONFERENCIAS), chaves)
+
+
 class TreinoTests(unittest.TestCase):
     """As seções novas viajam pelo arquivo e o pedido de treino as lê."""
 
@@ -244,6 +305,32 @@ class DialogoTests(unittest.TestCase):
             dialogo._controles["training.epochs"].setValue(99)
             dialogo.btn_cancelar.click()
             self.assertEqual(recebido, [])
+        finally:
+            descartar(dialogo)
+
+    def test_salvar_recusa_o_pt_de_outro_modelo_mostra_o_motivo_e_fica_aberta(self) -> None:
+        """O caso de 2026-11-22: o `piece_classifier.pt` no campo «Modelo de glifos»."""
+        _par_de_glifos(self)
+        pecas = pasta_temporaria(self) / "piece_classifier.pt"
+        pecas.write_bytes(b"pesos do classificador de pecas")
+        entrada = configuracoes.trocar(preferencias.Settings(), {"ocr.glyph_model": str(pecas)})
+        recebido: list[preferencias.Settings] = []
+        dialogo = DialogoDeConfiguracoes(configuracao=entrada, ao_salvar=recebido.append)
+        try:
+            self.assertTrue(dialogo.lbl_recusa.isHidden(), "o motivo aparece antes de Salvar")
+            dialogo.abas.setCurrentIndex(0)
+            dialogo.btn_salvar.click()
+            self.assertEqual(recebido, [])
+            self.assertNotEqual(dialogo.result(), dialogo.DialogCode.Accepted)
+            self.assertFalse(dialogo.lbl_recusa.isHidden())
+            self.assertIn("piece_classifier.pt", dialogo.lbl_recusa.text())
+            secoes = [secao for secao, _titulo in configuracoes.ABAS]
+            self.assertEqual(dialogo.abas.currentIndex(), secoes.index("ocr"))
+
+            dialogo._controles["ocr.glyph_model"].definir("")
+            dialogo.btn_salvar.click()
+            self.assertEqual([s.ocr.glyph_model for s in recebido], [""])
+            self.assertTrue(dialogo.lbl_recusa.isHidden())
         finally:
             descartar(dialogo)
 

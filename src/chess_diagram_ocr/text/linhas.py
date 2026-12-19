@@ -75,6 +75,26 @@ fontes deste acervo, e quem o medir de verdade é quem precisar de espaçamento 
 que sai daqui é consumido por `parse_context`, que já normaliza espaço."""
 
 
+VAO_ENDIREITADO = 0.48
+"""O vão, em larguras medianas, a partir do qual o vão **na tinta endireitada** de uma linha itálica põe espaço.
+
+**Por que existe** (2026-12-13): em itálico o retângulo reto mede mal o vão. A cauda do `p` pende para a
+esquerda e entra debaixo do `n` que vem antes; o vão entre os dois retângulos encolhe, e `on page` saía
+`onpage`. Medido em *A Matter of Endgame Technique*, folha 311, nove linhas `Solution on page NNN`:
+
+    dentro da palavra, retângulo          -2 a 3 px
+    entre palavras, retângulo              8 a 10 px
+    `n` -> `p`, retângulo                  5 px      (o limite de `VAO_DE_ESPACO` era 5,88)
+    `n` -> `p`, tinta endireitada          8,5 a 8,8 px
+
+**Por que 0,48 e não os 0,42 de `VAO_DE_ESPACO`**: endireitar usa a inclinação *mediana* da linha, e a letra
+alta e fina (`l`, `i`, `1`) que pende diferente da mediana ganha vão de mentira. Em 12 livros, os espaços que
+só a tinta endireitada punha: os certos (`on page` 0,51-0,66, `suggested by` 0,50, `should prevent` 0,52,
+`as poss` 0,60) e os errados (`Calcu la` 0,42, `Ind i` 0,43, `a nd` 0,42, `E xc` 0,42-0,44). Abaixo de 0,48
+perdem-se também alguns certos (`of weak` 0,42, `of study` 0,44): é o preço de não partir palavra.
+**Medido no dev**, e o número é desse acervo; quem o mexer remede com `texto_da_linha(..., endireitados=)`."""
+
+
 def _mediana(valores: list[int]) -> float:
     ordenados = sorted(valores)
     return float(ordenados[len(ordenados) // 2]) if ordenados else 0.0
@@ -165,18 +185,41 @@ def quebrar_em_linhas(caixas: Sequence[Caixa]) -> list[list[Caixa]]:
     return linhas
 
 
-def texto_da_linha(linha: Sequence[Caixa], chars: Sequence[str], *, vao: float = VAO_DE_ESPACO) -> str:
-    """Junta os caracteres da linha, pondo espaço onde o vão horizontal é largo o bastante."""
+def texto_da_linha(
+    linha: Sequence[Caixa],
+    chars: Sequence[str],
+    *,
+    vao: float = VAO_DE_ESPACO,
+    endireitados: Sequence[tuple[float, float]] | None = None,
+) -> str:
+    """Junta os caracteres da linha, pondo espaço onde o vão horizontal é largo o bastante.
+
+    `endireitados` são os extremos `(esquerda, direita)` de cada caixa na tinta com a inclinação desfeita
+    (`italico.extremos_endireitados`), e só a linha itálica os passa. **Eles só acrescentam espaço**: o vão do
+    retângulo continua valendo, e o endireitado põe o espaço que ele perdeu -- quando passa de `VAO_ENDIREITADO`
+    e há letra dos dois lados. Letra dos dois lados porque o `1` de número mora numa célula de largura fixa
+    (`415` sairia `41 5`, `1st` sairia `1 st`) e o apóstrofo, alto na linha, anda mais que a letra ao endireitar.
+    """
     if not linha or not chars:
         return ""
     largura = _mediana([c.largura for c in linha]) or 1.0
     limite = vao * largura
+    limite_endireitado = VAO_ENDIREITADO * largura
+    if len(chars) != len(linha) or (endireitados is not None and len(endireitados) != len(linha)):
+        raise ValueError("uma letra e um par de extremos por caixa")
 
     partes = [chars[0]]
-    for anterior, atual, char in zip(linha[:-1], linha[1:], chars[1:], strict=True):
-        if atual.x1 - anterior.x2 > limite:
+    for k in range(1, len(linha)):
+        espaco = linha[k].x1 - linha[k - 1].x2 > limite
+        if not espaco and endireitados is not None:
+            espaco = (
+                endireitados[k][0] - endireitados[k - 1][1] > limite_endireitado
+                and chars[k - 1].isalpha()
+                and chars[k].isalpha()
+            )
+        if espaco:
             partes.append(" ")
-        partes.append(char)
+        partes.append(chars[k])
     return "".join(partes).strip()
 
 
@@ -196,6 +239,7 @@ __all__ = [
     "FOLGA_DE_COLUNA",
     "FOLGA_DE_LINHA",
     "VAO_DE_ESPACO",
+    "VAO_ENDIREITADO",
     "bandas",
     "envolve",
     "ordem_em_faixa",

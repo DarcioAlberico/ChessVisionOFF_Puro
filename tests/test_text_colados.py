@@ -19,6 +19,7 @@ from chess_diagram_ocr.text.colados import (
     NUNCA,
     PADRAO,
     SEMPRE,
+    cortar_pelo_pingo,
     partir,
     separar,
     vale,
@@ -180,6 +181,59 @@ class ValeNosDoisEixosTests(unittest.TestCase):
         de_linha = duas_linhas.vale(np.ascontiguousarray(binaria.T), Caixa(8, 6, 32, 46))
         self.assertIsNotNone(de_coluna)
         self.assertEqual(de_coluna, de_linha)
+
+
+
+class CortarPeloPingoTests(unittest.TestCase):
+    """O `i` colado pela serifa ao vizinho, separado onde o pingo aponta (2026-12-13).
+
+    Medidas do `Excelling at Chess Calculation`: `hi` num contorno de ~34 x 31, altura de x 20, o pingo 5 x 5
+    **dentro** da caixa (o `h` tem haste alta), e os pés do `h` e do `i` encostados na linha de base.
+    """
+
+    ALTURA_DE_X = 20
+
+    def _folha(self, *, com_haste: bool = True) -> tuple[np.ndarray, list[Caixa]]:
+        img = np.zeros((80, 200), dtype=np.uint8)
+        # `h`: haste alta, braço, perna; `i`: haste curta. Os pés colados na linha de base (y 49-50).
+        img[20:51, 10:14] = 255
+        img[31:35, 14:26] = 255
+        img[31:51, 22:26] = 255
+        if com_haste:
+            img[31:51, 34:38] = 255
+        else:  # um anel no lugar da haste: o acento sobre uma letra redonda
+            img[31:34, 32:42] = 255
+            img[48:51, 32:42] = 255
+        img[48:51, 8:40] = 255
+        img[22:27, 33:38] = 255  # o pingo
+        base = Caixa(8, 20, 42 if not com_haste else 40, 51)
+        pingo = Caixa(33, 22, 38, 27)
+        letras = [Caixa(60 + 14 * k, 31, 70 + 14 * k, 51) for k in range(8)]
+        for c in letras:
+            img[c.y1 : c.y2, c.x1 : c.x2] = 255
+        return img, [base, pingo, *letras]
+
+    @staticmethod
+    def _ler(letra_estreita: str):
+        return lambda caixas: [(letra_estreita if c.largura <= 12 else "h", 0.9) for c in caixas]
+
+    def test_o_pingo_dentro_da_caixa_colada_separa_o_i(self) -> None:
+        img, caixas = self._folha()
+        saida = cortar_pelo_pingo(img, caixas, escala=27, ler=self._ler("i"))
+        self.assertEqual(len(caixas), len(saida), "a base vira dois pedaços e o pingo some dentro de um deles")
+        self.assertNotIn(caixas[1], saida)
+        h, i = saida[0], saida[1]
+        self.assertLess(h.x2, i.x1 + 1)
+        self.assertEqual(22, i.y1, "o pingo foi junto com a haste")
+        self.assertLessEqual(i.largura, 12)
+
+    def test_sem_o_classificador_ler_i_nada_muda(self) -> None:
+        img, caixas = self._folha()
+        self.assertEqual(caixas, cortar_pelo_pingo(img, caixas, escala=27, ler=self._ler("l")))
+
+    def test_sem_haste_sob_o_pingo_nada_muda(self) -> None:
+        img, caixas = self._folha(com_haste=False)
+        self.assertEqual(caixas, cortar_pelo_pingo(img, caixas, escala=27, ler=self._ler("i")))
 
 
 if __name__ == "__main__":  # pragma: no cover

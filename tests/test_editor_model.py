@@ -425,6 +425,7 @@ SEM_TKINTER = {
     "leitura_do_pdf.py": "os três números medidos do visualizador e o leitor do sistema (S-330/S-503)",
     "legality.py": "a explicação de por que a posição é ilegal",
     "lote_de_diagramas.py": "o que o lote contém, com que nome, formato, tamanho e pele cada arquivo sai (S-544)",
+    "marcas_do_editor.py": "as marcas impressas dos diagramas do Resultado até e depois do Salvar, e o passo da pilha",
     "medidas_da_fita.py": "os modos, o orçamento e os grupos da fita (S-227/S-228/S-503)",
     "mesa.py": "quando a mesa de texto se arma, e com que fração (S-640)",
     "fita_do_texto.py": "as abas, os grupos e os comandos da fita da aba Texto (S-650)",

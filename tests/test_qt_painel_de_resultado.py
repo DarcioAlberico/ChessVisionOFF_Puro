@@ -23,6 +23,7 @@ import pytest
 from ambiente_de_teste import pasta_temporaria
 from qt_app import MOTIVO, TEM_PYQT, aplicacao, esperar_ate
 
+from chess_diagram_ocr import marcas_de_casa as mc
 from chess_diagram_ocr.config import PIECE_CLASSES
 from chess_diagram_ocr.service import RecognizedDiagram
 from chess_diagram_ocr.ui import atalhos, barra_do_resultado, board_edit, comandos, strings
@@ -1242,3 +1243,262 @@ class ComoAPessoaTests(PainelTests):
         self.assertEqual((self.painel.tabuleiro.posicao(), self.lado_marcado()), (LEGAL, "w"), "aplicou meia FEN")
         self.assertIn("vez", self.recados[-1])
         self.assertFalse(self.painel.btn_desfazer.isEnabled())
+
+
+COM_PEAO_EM_F6 = "4k3/8/5p2/8/8/8/8/4K3"
+F6, C6 = 21, 18
+
+
+@unittest.skipUnless(TEM_PYQT, MOTIVO)
+class MarcasImpressasTests(PainelTests):
+    """A paleta de marcas no Resultado: anotar a marca impressa no diagrama que se está corrigindo.
+
+    O que a paleta e o tabuleiro de marcas fazem sozinhos é de `tests/test_qt_tabuleiro_de_marcas.py`,
+    e onde a marca fica até a amostra existir, de `tests/test_ui_marcas_do_editor.py`. Aqui fica a
+    fiação, afirmada pelo efeito (S-522): o clique anota, o Salvar leva a marca ao `anotacoes.json`.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+
+        self.QTest, self.Qt = QTest, Qt
+        self.pasta = self.painel._csv_de_rotulos.parent
+        self.arquivo = self.pasta / "marcas" / "anotacoes.json"
+        self.painel.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+        self.painel.resize(1100, 760)
+        self.painel.show()
+        self.addCleanup(self.painel.hide)
+        self.app.processEvents()
+        self.pngs: list[Path] = []
+        self.painel._servico.save_sample.side_effect = self._gravar_png
+
+    def _gravar_png(self, *_args: object, **_kwargs: object) -> Path:
+        """O `save_sample` do serviço, com o que importa aqui: um PNG novo e distinto por gravação."""
+        caminho = self.pasta / "samples" / f"board_{len(self.pngs)}.png"
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        caminho.write_bytes(f"png {len(self.pngs)}".encode())
+        self.pngs.append(caminho)
+        return caminho
+
+    def clicar_casa(self, casa: int) -> None:
+        from PyQt6.QtCore import QPoint
+
+        tabuleiro = self.painel.tabuleiro
+        linha, coluna = tabuleiro.modelo.display_from_index(casa)
+        x0, y0, x1, y1 = tabuleiro.geometria().rect(linha, coluna)
+        self.QTest.mouseClick(tabuleiro, self.Qt.MouseButton.LeftButton, pos=QPoint(int((x0 + x1) / 2), int((y0 + y1) / 2)))
+        self.app.processEvents()
+
+    def pegar(self, tipo: str) -> None:
+        self.painel.paleta_de_marcas._botoes[tipo].click()
+
+    def gravado(self, png: Path) -> mc.MarcasDoDiagrama:
+        return mc.ArquivoDeMarcas(self.arquivo).marcas_de(mc.chave_da_imagem(png))
+
+    # ------------------------------------------------------------------------- a paleta
+
+    def test_a_paleta_de_marcas_fica_ao_lado_da_de_pecas(self) -> None:
+        pecas, marcas = self.painel.paleta, self.painel.paleta_de_marcas
+        self.assertGreaterEqual(marcas.x(), pecas.x() + pecas.width())
+        self.assertEqual(marcas.y(), pecas.y())
+
+    def test_sem_diagrama_a_paleta_de_marcas_fica_cinza_e_diz_por_que(self) -> None:
+        botao = self.painel.paleta_de_marcas._botoes[mc.ESTRELA_PRETA]
+        self.assertFalse(botao.isEnabled())
+        self.assertEqual(MOTIVO_SEM_DIAGRAMA, botao.toolTip())
+        self.carregar()
+        self.assertTrue(botao.isEnabled())
+
+    def test_so_uma_das_duas_paletas_tem_algo_na_mao(self) -> None:
+        self.carregar()
+        self.painel.paleta._botoes["Q"].click()
+        self.pegar(mc.X)
+        self.assertIsNone(self.painel.tabuleiro.modelo.brush, "a peça seguiu no pincel com a marca na mão")
+        self.assertEqual(self.painel.tabuleiro.ferramenta(), mc.X)
+        self.painel.paleta._botoes["Q"].click()
+        self.assertIsNone(self.painel.tabuleiro.ferramenta(), "a marca seguiu na mão com a peça no pincel")
+        self.assertEqual(self.painel.tabuleiro.modelo.brush, "Q")
+
+    # ------------------------------------------------------------------------- anotar
+
+    def test_clicar_com_a_marca_na_mao_anota_e_esvazia_a_casa(self) -> None:
+        """O modelo lê marca como peça; a posição gravada no `labels.csv` tem de ter a casa vazia."""
+        self.carregar(COM_PEAO_EM_F6)
+        self.pegar(mc.ESTRELA_PRETA)
+        self.clicar_casa(F6)
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"f6": mc.ESTRELA_PRETA})
+        self.assertEqual(self.painel.modelo.fen_at(0), LEGAL, "a casa marcada não foi esvaziada no editor")
+        self.assertTrue(self.painel.btn_desfazer.isEnabled(), "a peça tirada não entrou na pilha")
+        self.assertEqual(self.painel.recorte.marcas().casas, {"f6": mc.ESTRELA_PRETA}, "o recorte não mostra a marca")
+        self.assertTrue(self.painel.linha_de_marcas.isVisible())
+        self.assertIn("estrela preta em f6", self.painel.lbl_marcas.text())
+        self.assertIn("quando o diagrama for salvo", self.painel.lbl_marcas.text())
+        self.assertFalse(self.arquivo.exists(), "sem amostra não há imagem para chavear a marca")
+
+    def test_desligar_o_esvaziar_deixa_a_peca(self) -> None:
+        self.carregar(COM_PEAO_EM_F6)
+        self.painel.chk_esvaziar.setChecked(False)
+        self.pegar(mc.X)
+        self.clicar_casa(F6)
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"f6": mc.X})
+        self.assertEqual(self.painel.modelo.fen_at(0), COM_PEAO_EM_F6)
+
+    def test_o_clique_no_recorte_com_a_marca_na_mao_anota(self) -> None:
+        """Um clique no recorte é um clique no tabuleiro (passo 13) -- também com a marca na mão."""
+        self.carregar(COM_PEAO_EM_F6)
+        self.pegar(mc.BOLINHA_PRETA)
+        self.painel.recorte.casa_clicada.emit(F6)
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"f6": mc.BOLINHA_PRETA})
+        self.assertEqual(self.painel.modelo.fen_at(0), LEGAL)
+
+    def test_a_linha_das_marcas_so_aparece_com_marca_na_mao_ou_no_diagrama(self) -> None:
+        self.carregar()
+        self.assertFalse(self.painel.linha_de_marcas.isVisible(), "altura gasta num diagrama sem marca")
+        self.pegar(mc.X)
+        self.assertTrue(self.painel.linha_de_marcas.isVisible())
+        self.assertIn("Nenhuma marca", self.painel.lbl_marcas.text())
+        self.painel.paleta_de_marcas.largar()
+        self.assertFalse(self.painel.linha_de_marcas.isVisible())
+
+    def test_as_marcas_sao_do_diagrama(self) -> None:
+        self.carregar(COM_PEAO_EM_F6, LEGAL)
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.painel.andar(1)
+        self.assertTrue(self.painel.tabuleiro.marcas().vazia, "a marca do diagrama 1 passou para o 2")
+        self.assertTrue(self.painel.recorte.marcas().vazia)
+        self.painel.andar(-1)
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"c6": mc.X})
+
+    def test_virar_a_pagina_e_voltar_traz_as_marcas(self) -> None:
+        """O cache guarda os diagramas por referência, e a marca anda com eles."""
+        self.painel.declarar_contexto(documento=lambda: "livro.pdf", parametros=self.painel._parametros)
+        self.carregar(COM_PEAO_EM_F6)
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.painel.lembrar_pagina()
+        self.painel.carregar_pagina([diagrama(LEGAL)], chave="livro.pdf", pagina=1)
+        self.assertTrue(self.painel.tabuleiro.marcas().vazia)
+        self.painel.restaurar_pagina(0)
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"c6": mc.X})
+
+    # ------------------------------------------------------------------------- gravar
+
+    def test_salvar_leva_as_marcas_ao_arquivo_pela_imagem_da_amostra(self) -> None:
+        self.carregar(COM_PEAO_EM_F6)
+        self.pegar(mc.ESTRELA_PRETA)
+        self.clicar_casa(F6)
+        self.painel.salvar_atual()
+
+        self.assertEqual(self.gravado(self.pngs[0]).casas, {"f6": mc.ESTRELA_PRETA})
+        entrada = mc.ArquivoDeMarcas(self.arquivo).entrada(mc.chave_da_imagem(self.pngs[0]))
+        assert entrada is not None
+        self.assertEqual((entrada["amostra"], entrada["livro"]), ("board_0.png", "livro.pdf"))
+        self.assertIn("com as marcas", self.recados[-1])
+        self.assertNotIn("quando o diagrama for salvo", self.painel.lbl_marcas.text())
+
+    def test_depois_de_salvo_cada_anotacao_vai_direto_ao_disco(self) -> None:
+        self.carregar(COM_PEAO_EM_F6)
+        self.painel.salvar_atual()
+        self.assertFalse(self.arquivo.exists(), "amostra sem marca gravou uma anotação vazia")
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.assertEqual(self.gravado(self.pngs[0]).casas, {"c6": mc.X})
+
+    def test_salvar_todos_leva_as_marcas_de_cada_diagrama(self) -> None:
+        self.carregar(COM_PEAO_EM_F6, LEGAL)
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.painel.andar(1)
+        self.clicar_casa(F6)
+        self.painel.salvar_todos()
+        self.assertEqual([self.gravado(png).casas for png in self.pngs], [{"c6": mc.X}, {"f6": mc.X}])
+        self.assertIn("Salvos 2 de 2", self.recados[-1])
+
+    def test_a_amostra_do_dataset_mostra_a_marca_da_importacao(self) -> None:
+        """A importação anota pela imagem de origem; a aba Dataset abre o PNG da amostra."""
+        from types import SimpleNamespace
+
+        from chess_diagram_ocr.atomic_io import write_image
+
+        amostras = self.pasta / "samples"
+        write_image(amostras / "board_imp.png", np.full((64, 64, 3), 200, np.uint8))
+        mc.ArquivoDeMarcas(self.arquivo).gravar(
+            "hash-da-origem", mc.MarcasDoDiagrama(casas={"f6": mc.ESTRELA_PRETA}), amostra="board_imp.png"
+        )
+        linha = SimpleNamespace(
+            filename="board_imp.png", placement=LEGAL, side_to_move="w", detection_source="",
+            source_pdf="Manual", image_path=lambda pasta: pasta / "board_imp.png",
+        )
+        self.assertTrue(self.painel.carregar_amostra(linha, amostras))
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"f6": mc.ESTRELA_PRETA})
+
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.assertEqual(
+            mc.ArquivoDeMarcas(self.arquivo).marcas_de("hash-da-origem").casas, {"f6": mc.ESTRELA_PRETA, "c6": mc.X}
+        )
+
+    def test_arquivo_de_marcas_ilegivel_desliga_so_a_paleta_de_marcas(self) -> None:
+        """A anotação é trabalho manual: o arquivo estragado fica como está, e a dica diz por quê."""
+        self.arquivo.parent.mkdir(parents=True, exist_ok=True)
+        self.arquivo.write_bytes(b"{ estragou")
+        with self.assertLogs("chess_diagram_ocr.ui.marcas_do_editor", level="WARNING"):
+            painel = PainelDeResultado(mock.MagicMock(), csv_de_rotulos=self.painel._csv_de_rotulos)
+        self.addCleanup(painel.deleteLater)
+        painel.carregar_pagina([diagrama(LEGAL)], chave="livro.pdf", pagina=0)
+        self.assertTrue(painel.paleta._botoes["Q"].isEnabled())
+        botao = painel.paleta_de_marcas._botoes[mc.X]
+        self.assertFalse(botao.isEnabled())
+        self.assertIn("ilegível", botao.toolTip())
+        self.assertEqual(self.arquivo.read_bytes(), b"{ estragou")
+
+    # ------------------------------------------------------------------------- desfazer
+
+    def desfazer(self) -> None:
+        self.QTest.mouseClick(self.painel.btn_desfazer, self.Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+
+    def test_desfazer_tira_a_marca_e_refazer_a_poe(self) -> None:
+        self.carregar(LEGAL)
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.assertTrue(self.painel.btn_desfazer.isEnabled(), "a marca não entrou na pilha")
+        self.desfazer()
+        self.assertTrue(self.painel.tabuleiro.marcas().vazia)
+        self.assertTrue(self.painel.recorte.marcas().vazia, "o recorte ficou com a marca desfeita")
+        self.assertIn("Nenhuma marca", self.painel.lbl_marcas.text())
+        self.painel.refazer()
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"c6": mc.X})
+
+    def test_a_marca_que_tirou_a_peca_sai_com_ela_num_passo_so(self) -> None:
+        """Um clique pôs a marca e tirou a peça: um `Ctrl+Z` desfaz o clique inteiro."""
+        self.carregar(COM_PEAO_EM_F6)
+        self.pegar(mc.ESTRELA_PRETA)
+        self.clicar_casa(F6)
+        self.desfazer()
+        self.assertEqual(self.painel.modelo.fen_at(0), COM_PEAO_EM_F6, "a peça não voltou")
+        self.assertTrue(self.painel.tabuleiro.marcas().vazia, "a peça voltou e a marca ficou")
+        self.assertFalse(self.painel.historico.pode_desfazer, "o clique virou dois passos")
+
+    def test_desfazer_depois_de_salvo_tira_a_marca_do_arquivo(self) -> None:
+        """Depois do Salvar o `anotacoes.json` diz o que está no diagrama, e o desfazer também vale lá."""
+        self.carregar(LEGAL)
+        self.painel.salvar_atual()
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.assertEqual(self.gravado(self.pngs[0]).casas, {"c6": mc.X})
+        self.desfazer()
+        self.assertTrue(self.gravado(self.pngs[0]).vazia)
+
+    def test_a_pilha_das_marcas_e_por_diagrama(self) -> None:
+        """Como a das peças (S-229): andar zera a pilha, e voltar não desfaz a marca do vizinho."""
+        self.carregar(LEGAL, LEGAL)
+        self.pegar(mc.X)
+        self.clicar_casa(C6)
+        self.painel.andar(1)
+        self.assertFalse(self.painel.btn_desfazer.isEnabled())
+        self.painel.andar(-1)
+        self.assertEqual(self.painel.tabuleiro.marcas().casas, {"c6": mc.X})

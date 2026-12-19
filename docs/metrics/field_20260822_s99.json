@@ -13,7 +13,7 @@
     },
     "accept_threshold": 0.8,
     "dpi": 220,
-    "code_commit": "7f36c474",
+    "code_commit": "bcf705bb",
     "code_dirty": false
   },
   "pages": 68,
@@ -73,8 +73,8 @@
     "Niemeijer - Zwarte Magie 100 zwarte dame‑problemen (1945).pdf p20 d0: #3 não fecha na anotação 2B5/1KR3B1/4P3/pN1k2pN/1p4P1/P5B1/3PP1n1/n6q (b)"
   ],
   "repairs_per_diagram": 0.0263,
-  "seconds": 63.909,
-  "seconds_per_diagram": 0.5606,
+  "seconds": 68.958,
+  "seconds_per_diagram": 0.6049,
   "per_regime": {
     "fonte": {
       "pages": 6,
@@ -132,8 +132,8 @@
       "stipulation_truth_closes": 6,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 9.147,
-      "seconds_per_diagram": 0.5082,
+      "seconds": 9.762,
+      "seconds_per_diagram": 0.5424,
       "per_regime": {},
       "per_book": {}
     },
@@ -195,8 +195,8 @@
         "Niemeijer - Zwarte Magie 100 zwarte dame‑problemen (1945).pdf p20 d0: #3 não fecha na anotação 2B5/1KR3B1/4P3/pN1k2pN/1p4P1/P5B1/3PP1n1/n6q (b)"
       ],
       "repairs_per_diagram": 0.1429,
-      "seconds": 10.858,
-      "seconds_per_diagram": 0.517,
+      "seconds": 11.251,
+      "seconds_per_diagram": 0.5357,
       "per_regime": {},
       "per_book": {}
     },
@@ -256,8 +256,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 21.253,
-      "seconds_per_diagram": 0.483,
+      "seconds": 22.927,
+      "seconds_per_diagram": 0.5211,
       "per_regime": {},
       "per_book": {}
     },
@@ -317,7 +317,7 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 4.79,
+      "seconds": 5.078,
       "seconds_per_diagram": 0.0,
       "per_regime": {},
       "per_book": {}
@@ -378,8 +378,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 17.861,
-      "seconds_per_diagram": 0.5762,
+      "seconds": 19.941,
+      "seconds_per_diagram": 0.6433,
       "per_regime": {},
       "per_book": {}
     }
@@ -441,8 +441,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 1.468,
-      "seconds_per_diagram": 0.3671,
+      "seconds": 1.545,
+      "seconds_per_diagram": 0.3863,
       "per_regime": {},
       "per_book": {}
     },
@@ -502,8 +502,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 2.883,
-      "seconds_per_diagram": 1.4416,
+      "seconds": 3.4,
+      "seconds_per_diagram": 1.6998,
       "per_regime": {},
       "per_book": {}
     },
@@ -563,8 +563,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 2.107,
-      "seconds_per_diagram": 1.0536,
+      "seconds": 2.468,
+      "seconds_per_diagram": 1.2342,
       "per_regime": {},
       "per_book": {}
     },
@@ -624,8 +624,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 4.323,
-      "seconds_per_diagram": 0.3603,
+      "seconds": 4.372,
+      "seconds_per_diagram": 0.3643,
       "per_regime": {},
       "per_book": {}
     },
@@ -685,8 +685,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 1.18,
-      "seconds_per_diagram": 0.5898,
+      "seconds": 1.104,
+      "seconds_per_diagram": 0.5522,
       "per_regime": {},
       "per_book": {}
     },
@@ -746,8 +746,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 1.623,
-      "seconds_per_diagram": 0.8116,
+      "seconds": 1.894,
+      "seconds_per_diagram": 0.9471,
       "per_regime": {},
       "per_book": {}
     },
@@ -807,8 +807,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 1.918,
-      "seconds_per_diagram": 0.3836,
+      "seconds": 2.096,
+      "seconds_per_diagram": 0.4192,
       "per_regime": {},
       "per_book": {}
     },
@@ -868,8 +868,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 2.257,
-      "seconds_per_diagram": 0.4513,
+      "seconds": 2.416,
+      "seconds_per_diagram": 0.4832,
       "per_regime": {},
       "per_book": {}
     },
@@ -929,8 +929,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 0.506,
-      "seconds_per_diagram": 0.5055,
+      "seconds": 0.545,
+      "seconds_per_diagram": 0.5449,
       "per_regime": {},
       "per_book": {}
     },
@@ -990,8 +990,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 6.79,
-      "seconds_per_diagram": 0.5659,
+      "seconds": 7.58,
+      "seconds_per_diagram": 0.6316,
       "per_regime": {},
       "per_book": {}
     },
@@ -1051,7 +1051,7 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 0.637,
+      "seconds": 0.616,
       "seconds_per_diagram": 0.0,
       "per_regime": {},
       "per_book": {}
@@ -1112,7 +1112,7 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 0.244,
+      "seconds": 0.184,
       "seconds_per_diagram": 0.0,
       "per_regime": {},
       "per_book": {}
@@ -1173,8 +1173,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 1.381,
-      "seconds_per_diagram": 0.3453,
+      "seconds": 1.245,
+      "seconds_per_diagram": 0.3112,
       "per_regime": {},
       "per_book": {}
     },
@@ -1234,8 +1234,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 0.656,
-      "seconds_per_diagram": 0.6564,
+      "seconds": 0.674,
+      "seconds_per_diagram": 0.6737,
       "per_regime": {},
       "per_book": {}
     },
@@ -1295,8 +1295,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.5,
-      "seconds": 0.791,
-      "seconds_per_diagram": 0.3953,
+      "seconds": 0.809,
+      "seconds_per_diagram": 0.4044,
       "per_regime": {},
       "per_book": {}
     },
@@ -1356,8 +1356,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 5.657,
-      "seconds_per_diagram": 1.1313,
+      "seconds": 6.581,
+      "seconds_per_diagram": 1.3163,
       "per_regime": {},
       "per_book": {}
     },
@@ -1417,7 +1417,7 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 0.231,
+      "seconds": 0.21,
       "seconds_per_diagram": 0.0,
       "per_regime": {},
       "per_book": {}
@@ -1478,7 +1478,7 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 0.178,
+      "seconds": 0.142,
       "seconds_per_diagram": 0.0,
       "per_regime": {},
       "per_book": {}
@@ -1539,7 +1539,7 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 0.153,
+      "seconds": 0.1,
       "seconds_per_diagram": 0.0,
       "per_regime": {},
       "per_book": {}
@@ -1600,8 +1600,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 8.561,
-      "seconds_per_diagram": 1.0701,
+      "seconds": 9.172,
+      "seconds_per_diagram": 1.1465,
       "per_regime": {},
       "per_book": {}
     },
@@ -1663,8 +1663,8 @@
         "Niemeijer - Zwarte Magie 100 zwarte dame‑problemen (1945).pdf p20 d0: #3 não fecha na anotação 2B5/1KR3B1/4P3/pN1k2pN/1p4P1/P5B1/3PP1n1/n6q (b)"
       ],
       "repairs_per_diagram": 0.25,
-      "seconds": 1.819,
-      "seconds_per_diagram": 0.4547,
+      "seconds": 1.57,
+      "seconds_per_diagram": 0.3925,
       "per_regime": {},
       "per_book": {}
     },
@@ -1724,8 +1724,8 @@
       "stipulation_truth_closes": 6,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 1.408,
-      "seconds_per_diagram": 0.2347,
+      "seconds": 1.48,
+      "seconds_per_diagram": 0.2466,
       "per_regime": {},
       "per_book": {}
     },
@@ -1785,8 +1785,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 2.376,
-      "seconds_per_diagram": 0.198,
+      "seconds": 2.496,
+      "seconds_per_diagram": 0.208,
       "per_regime": {},
       "per_book": {}
     },
@@ -1846,8 +1846,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 3.132,
-      "seconds_per_diagram": 0.522,
+      "seconds": 3.749,
+      "seconds_per_diagram": 0.6249,
       "per_regime": {},
       "per_book": {}
     },
@@ -1907,8 +1907,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 1.0,
-      "seconds": 0.408,
-      "seconds_per_diagram": 0.4083,
+      "seconds": 0.425,
+      "seconds_per_diagram": 0.4255,
       "per_regime": {},
       "per_book": {}
     },
@@ -1968,8 +1968,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 0.424,
-      "seconds_per_diagram": 0.4245,
+      "seconds": 0.431,
+      "seconds_per_diagram": 0.4311,
       "per_regime": {},
       "per_book": {}
     },
@@ -2029,8 +2029,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 5.882,
-      "seconds_per_diagram": 0.7353,
+      "seconds": 6.155,
+      "seconds_per_diagram": 0.7694,
       "per_regime": {},
       "per_book": {}
     },
@@ -2090,8 +2090,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 1.857,
-      "seconds_per_diagram": 0.4642,
+      "seconds": 2.128,
+      "seconds_per_diagram": 0.5319,
       "per_regime": {},
       "per_book": {}
     },
@@ -2151,7 +2151,7 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 0.273,
+      "seconds": 0.282,
       "seconds_per_diagram": 0.0,
       "per_regime": {},
       "per_book": {}
@@ -2212,8 +2212,8 @@
       "stipulation_truth_closes": 0,
       "stipulation_truth_failed": [],
       "repairs_per_diagram": 0.0,
-      "seconds": 2.787,
-      "seconds_per_diagram": 0.5574,
+      "seconds": 3.09,
+      "seconds_per_diagram": 0.6179,
       "per_regime": {},
       "per_book": {}
     }
@@ -2231,12 +2231,12 @@
       "file": "stockfish.exe",
       "sha256": "0fe88c3ef861ffc6"
     },
-    "commit": "7f36c474f99e01e82a7b76a9d6e0fed88870e450",
+    "commit": "bcf705bb4bab8d34985ac0d97e8161558ecdd2e4",
     "dirty": false,
     "ocr": "off",
-    "note": "estipulacao por nos (go mate N nodes 2.000.000, Threads=1, Hash=16, tabela limpa a cada pergunta) e posicao invalida fora do motor; motor do find_engine do worktree (Stockfish do SCID); os quatro relatorios medidos um de cada vez",
+    "note": "estipulacao por nos (go mate N nodes 2.000.000, Threads=1, Hash=16, tabela limpa a cada pergunta) e posicao invalida fora do motor; motor do find_engine do worktree (Stockfish do SCID); os quatro relatorios medidos um de cada vez; remedido em 2026-12-19 sobre a juncao dos commits locais com a main, com os mesmos numeros",
     "code": {
-      "digest": "5058efe3634ed183",
+      "digest": "380181b61cbec040",
       "entry": "chess_diagram_ocr.cli.field",
       "modules": {
         "chess_diagram_ocr": "0e8f11cfdf9354d6",
@@ -2278,7 +2278,7 @@
         "settings": "9b00648fefb4b73c",
         "splits": "15bf4c8fd0647587",
         "text.classes": "4f0bc5bb63135d53",
-        "text.modelo": "3c3ecfb58cf440c7",
+        "text.modelo": "7ba731497af49974",
         "text.notacao": "da7636795587c3a5"
       }
     }
