@@ -163,6 +163,20 @@ class NumeroEReticenciaTests(unittest.TestCase):
     def test_sem_o_leitor_ver_a_reticencia_os_pontos_ficam(self) -> None:
         self.assertEqual("6. . . ♕f6", fundida("6. . . ♕f6", "6. Wf6"))
 
+    def test_o_parentese_so_do_leitor_nao_impede_a_reticencia(self) -> None:
+        self.assertEqual("6... ♕f6", fundida("6. . . ♕f6", "(6... Wf6"))
+
+    def test_so_o_ponto_continua_um_numero(self) -> None:
+        """Depois do número, o que o glifo inventou sai; e depois do lance inteiro, o ponto solto também."""
+        self.assertEqual("6. ♕f6", fundida("6. xyz ♕f6", "6. Wf6"))
+        self.assertEqual("6.♕f6 wins", fundida("6.♕f6 . wins", "6.Wf6 wins"))
+
+    def test_o_nome_do_caderno_soma_se_a_lingua_e_nao_a_troca(self) -> None:
+        existe_no_livro = fusao.existe_do_livro("eng", ["Xqvwnowicz"])
+        self.assertTrue(existe_no_livro("Xqvwnowicz"))
+        self.assertTrue(existe_no_livro("knight"))
+        self.assertFalse(fusao.existe_do_livro("eng")("Xqvwnowicz"))
+
     def test_o_sinal_que_ja_veio_na_palavra_nao_repete(self) -> None:
         self.assertEqual("white!", fundida("white !", "white!"))
 
