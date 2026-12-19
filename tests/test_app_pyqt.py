@@ -907,6 +907,7 @@ class MainTests(unittest.TestCase):
             mock.patch.object(app_pyqt.sys, "stdout", None),
             mock.patch.object(app_pyqt, "configure_logging"),
             mock.patch.object(plataforma, "politica_de_escala"),
+            mock.patch.object(plataforma, "base_de_fontes"),
             mock.patch.object(plataforma, "instalar_borda"),
             mock.patch.object(modulo_da_janela, "JanelaPrincipal", return_value=janela),
             mock.patch("PyQt6.QtWidgets.QApplication"),
@@ -914,6 +915,29 @@ class MainTests(unittest.TestCase):
         ):
             app_pyqt.main()
         return janela
+
+    def test_a_base_de_fontes_e_escolhida_antes_da_qapplication(self) -> None:
+        """Depois da `QApplication` o Qt já leu as fontes pelo DirectWrite, e a pausa já aconteceu."""
+        from chess_diagram_ocr.qt import janela as modulo_da_janela
+        from chess_diagram_ocr.qt import plataforma
+
+        app_pyqt = SelftestTests._app_pyqt()
+        ordem = mock.MagicMock()
+        with (
+            mock.patch.object(app_pyqt.sys, "argv", ["ChessVisionOFF.exe"]),
+            mock.patch.object(app_pyqt, "configure_logging"),
+            mock.patch.object(plataforma, "politica_de_escala"),
+            mock.patch.object(plataforma, "base_de_fontes", ordem.base_de_fontes),
+            mock.patch.object(plataforma, "instalar_borda"),
+            mock.patch.object(modulo_da_janela, "JanelaPrincipal"),
+            mock.patch("PyQt6.QtWidgets.QApplication", ordem.QApplication),
+            self.assertRaises(SystemExit),
+        ):
+            app_pyqt.main()
+
+        nomes = [chamada[0] for chamada in ordem.mock_calls]
+        self.assertIn("base_de_fontes", nomes)
+        self.assertLess(nomes.index("base_de_fontes"), nomes.index("QApplication"))
 
     def test_main_aceita_pdf_posicional_sem_stderr(self) -> None:
         janela = self._rodar_main(self.LIVRO)

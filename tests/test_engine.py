@@ -281,7 +281,7 @@ class AnalyzerTests(unittest.TestCase):
         chamadas = {
             "analyse": lambda motor: motor.analyse(chess.Board()).best_move_san,
             "analyse_multi": lambda motor: motor.analyse_multi(chess.Board(), count=2)[0].best_move_san,
-            "mate_in": lambda motor: motor.mate_in(chess.Board(), 2, time_s=0.2).best_move_san,
+            "mate_in": lambda motor: motor.mate_in(chess.Board(), 2, nodes=1_000).best_move_san,
         }
         for nome, chamar in chamadas.items():
             with self.subTest(nome), mock.patch.dict(os.environ, {ENV_CAI_UMA_VEZ: str(pasta / f"{nome}.caiu")}):
@@ -289,6 +289,35 @@ class AnalyzerTests(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         chamar(motor)
                     self.assertTrue(chamar(motor), "a análise depois da queda tem de devolver um lance")
+
+    def test_mate_in_pede_nos_e_tabela_limpa_a_cada_vez(self) -> None:
+        """**Nós, e não relógio; e tabela limpa a cada pergunta** (2026-12-08).
+
+        Com teto de tempo o veredito da estipulação dependia da carga da máquina, e com a tabela
+        de transposição da pergunta anterior ele dependia da ordem: no campo, o mesmo #4 custou
+        156 mil nós na primeira vez e 29 na segunda. Um `game` novo por chamada é o que faz o
+        python-chess mandar `ucinewgame`.
+        """
+        from unittest import mock
+
+        pedidos: list[tuple[chess.engine.Limit, object]] = []
+        with EngineAnalyzer(self.launcher, movetime_ms=100) as motor:
+            assert motor._engine is not None
+            original = motor._engine.analyse
+
+            def espiao(board: chess.Board, limite: chess.engine.Limit, **kwargs: object) -> object:
+                pedidos.append((limite, kwargs.get("game")))
+                return original(board, limite, **kwargs)  # type: ignore[arg-type]
+
+            with mock.patch.object(motor._engine, "analyse", side_effect=espiao):
+                motor.mate_in(chess.Board(), 3, nodes=5_000)
+                motor.mate_in(chess.Board(), 3, nodes=5_000)
+
+        (primeiro, jogo_1), (segundo, jogo_2) = pedidos
+        self.assertEqual((primeiro.mate, primeiro.nodes, primeiro.time), (3, 5_000, None))
+        self.assertEqual(primeiro, segundo)
+        self.assertIsNotNone(jogo_1)
+        self.assertIsNot(jogo_1, jogo_2, "o mesmo `game` deixaria a tabela da pergunta anterior")
 
     def test_closing_twice_is_harmless(self) -> None:
         """O primeiro `close` encerra o processo; o segundo não levanta (S-872: conferia só isto)."""

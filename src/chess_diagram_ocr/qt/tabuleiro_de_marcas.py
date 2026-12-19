@@ -1,7 +1,8 @@
-"""O tabuleiro da conferência de importação: corrige peças e anota as marcas impressas.
+"""O tabuleiro que corrige peças e anota as marcas impressas: o da conferência de importação e o do
+Resultado.
 
-**Herda de `TabuleiroEditavel` em vez de alterá-lo.** O editável é o tabuleiro do painel de resultado
-e de outras telas que não têm marca nenhuma; aqui só se acrescenta uma camada por cima e um modo.
+**Herda de `TabuleiroEditavel` em vez de alterá-lo.** O editável é o tabuleiro de outras telas que
+não têm marca nenhuma; aqui só se acrescenta uma camada por cima e um modo.
 
 **O modo é a ferramenta na mão.** Sem ferramenta, o widget é o editável, inteiro: o clique seleciona e
 arrasta peça, e o botão direito apaga peça. Com uma ferramenta de marca, os gestos passam a ser sobre
@@ -51,8 +52,26 @@ class TabuleiroDeMarcas(TabuleiroEditavel):
         self._esvaziar = True
         self._traco_de: tuple[float, float] | None = None
         self._traco_ate: tuple[float, float] | None = None
+        self._esvaziando = False
 
     # ------------------------------------------------------------------------------ estado
+
+    def esvaziando_por_marca(self) -> bool:
+        """Se a posição que acabou de mudar é a peça que uma marca tirou.
+
+        **Vale só dentro do `posicao_mudou` desse gesto**, que vem antes do `marcas_mudaram` dele.
+        É o que deixa a pilha de desfazer do Resultado guardar os dois como um passo só: a peça sai
+        e a marca entra num clique, e um `Ctrl+Z` que devolvesse a peça e deixasse a marca seria o
+        meio de um gesto que a pessoa não fez.
+        """
+        return self._esvaziando
+
+    def _esvaziar_casa(self, indice: int) -> None:
+        self._esvaziando = True
+        try:
+            self._aplicar(self.modelo.erase(indice))
+        finally:
+            self._esvaziando = False
 
     def marcas(self) -> mc.MarcasDoDiagrama:
         return self._marcas
@@ -79,7 +98,7 @@ class TabuleiroDeMarcas(TabuleiroEditavel):
             novas = novas.alternar_casa(tipo, nome)
             indice = mc.indice_da_casa(nome)
             if self._esvaziar and board_edit.piece_at(self.modelo.placement, indice):
-                self._aplicar(self.modelo.erase(indice))
+                self._esvaziar_casa(indice)
         self._mudou(novas)
 
     def ferramenta(self) -> str | None:
@@ -126,8 +145,20 @@ class TabuleiroDeMarcas(TabuleiroEditavel):
         nome = square_name(indice)
         novas = self._marcas.alternar_casa(self._ferramenta, nome)
         if self._esvaziar and nome in novas.casas and board_edit.piece_at(self.modelo.placement, indice):
-            self._aplicar(self.modelo.erase(indice))
+            self._esvaziar_casa(indice)
         self._mudou(novas)
+
+    def pressionar(self, casa: int) -> None:
+        """O clique de um espelho -- o recorte ao lado, no Resultado -- com a ferramenta de agora.
+
+        Sem marca na mão é o gesto do editável. Com marca de casa, alterna a marca naquela casa,
+        como o clique aqui faria. Traço não tem clique: precisa de arrasto, e o arrasto é no
+        tabuleiro.
+        """
+        if self._ferramenta is None:
+            super().pressionar(casa)
+        elif 0 <= casa < 64 and self._ferramenta in mc.TIPOS_DE_CASA:
+            self._alternar_na_casa(casa)
 
     def _tirar_em(self, ponto: QPoint) -> None:
         """Botão direito com ferramenta: a marca da casa, ou então o traço mais próximo."""

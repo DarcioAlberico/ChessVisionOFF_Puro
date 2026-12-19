@@ -12,10 +12,12 @@ inteira no projeto de origem:
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import cv2
 import numpy as np
 
+from chess_diagram_ocr.text import boxes
 from chess_diagram_ocr.text.binarizacao import binarize
 from chess_diagram_ocr.text.boxes import (
     CAIXA_CURTA,
@@ -26,6 +28,7 @@ from chess_diagram_ocr.text.boxes import (
     escala_de_texto,
     excluir_diagramas,
     unir_pingos,
+    unir_serifas,
 )
 
 
@@ -289,6 +292,90 @@ class PingoDeItalicoTests(unittest.TestCase):
         unidas = unir_pingos([larga, vizinha, *self._outras()], escala=20, binaria=img)
         self.assertEqual(4, len(unidas))
 
+    def _haste_do_aagaard(self) -> tuple[np.ndarray, Caixa, Caixa]:
+        """A haste e o pingo nas medidas do *A Matter of Endgame Technique* (2026-12-13).
+
+        Haste de 13 px de altura e traço de 4, pendida 0,25: o retângulo dá 7 x 13 (1,86 < 2) e o
+        pingo de 3 x 3 pousa a 4 px acima com 1 px sobre o retângulo. `Solution` saía `Solut2'on`.
+        """
+        img = np.zeros((80, 80), np.uint8)
+        altura, base_y = 13, 30
+        for k in range(altura):
+            y = base_y + altura - 1 - k
+            x = 20 + int(round(k * 0.25))
+            img[y, x : x + 4] = 255
+        xs = np.nonzero(img.any(axis=0))[0]
+        haste = Caixa(int(xs[0]), base_y, int(xs[-1]) + 1, base_y + altura)
+        pingo = Caixa(haste.x2 - 1, base_y - 7, haste.x2 + 2, base_y - 4)
+        img[pingo.y1 : pingo.y2, pingo.x1 : pingo.x2] = 255
+        self.assertEqual((7, 13), (haste.largura, haste.altura), "o fixture mudou")
+        return img, haste, pingo
+
+    def test_a_haste_larga_so_pela_inclinacao_ainda_e_haste(self) -> None:
+        """A largura que conta é a do traço endireitado: 7 - 0,25 x 13 = 3,75, e 13 / 3,75 > 2."""
+        img, haste, pingo = self._haste_do_aagaard()
+        unidas = unir_pingos([haste, pingo, *self._outras()], escala=20, binaria=img)
+        self.assertEqual(3, len(unidas), "o pingo do i itálico continuou solto")
+        self.assertEqual(pingo.y1, unidas[0].y1)
+
+    def test_o_pingo_e_projetado_pelo_centro(self) -> None:
+        """Projetado pelo fundo, o pingo de 3 px andaria 1 px e pararia em 0,67 -- passa por pouco
+        aqui, e no livro parava em 0,51-0,53. Pelo centro anda 1,4 px: a sobreposição é ~0,8."""
+        from chess_diagram_ocr.text import boxes
+
+        img, haste, pingo = self._haste_do_aagaard()
+        inclinacao = boxes._inclinacao_da_haste(img, haste)
+        self.assertGreater(inclinacao, 0.15)
+        self.assertLessEqual(inclinacao, 1.0)
+
+    def test_a_marca_alta_nao_vira_pingo_da_haste_endireitada(self) -> None:
+        """Aspa e vírgula do alto têm 0,35-0,39 da letra (Kmoch); o pingo, a espessura do traço."""
+        img, haste, pingo = self._haste_do_aagaard()
+        img[pingo.y1 : pingo.y2, pingo.x1 : pingo.x2] = 0
+        marca = Caixa(pingo.x1, haste.y1 - 9, pingo.x2, haste.y1 - 4)  # 5 px: 0,38 da haste
+        img[marca.y1 : marca.y2, marca.x1 : marca.x2] = 255
+        self.assertEqual(4, len(unir_pingos([haste, marca, *self._outras()], escala=20, binaria=img)))
+
+    def test_inclinacao_para_a_esquerda_nao_aprova_haste(self) -> None:
+        """A haste espelhada pende para a esquerda: não é itálico, e o retângulo largo a reprova."""
+        from chess_diagram_ocr.text import boxes
+
+        img, haste, _ = self._haste_do_aagaard()
+        espelho = img[:, ::-1].copy()
+        largura = img.shape[1]
+        invertida = Caixa(largura - haste.x2, haste.y1, largura - haste.x1, haste.y2)
+        self.assertEqual(0.0, boxes._inclinacao_da_haste(espelho, invertida))
+
+
+class CiscoNaoVotaTests(unittest.TestCase):
+    """Num scan sujo o cisco é a maioria das caixas, e puxava a mediana de altura para baixo (2026-12-13).
+
+    No `Simple Chess` 45-63% das caixas têm até 4 px: a mediana caía para 3-5 px, o pingo do `i` (5-7 px)
+    passava a contar como letra, e `simple` saía `s1'mp1e`. As medidas abaixo são as de lá: haste 11 x 22, pingo
+    6 x 6 a 3 px acima, escala 23.
+    """
+
+    def _folha(self, ciscos: int) -> list[Caixa]:
+        letras = [Caixa(200 + 20 * k, 100, 214 + 20 * k, 122) for k in range(6)]
+        haste = Caixa(100, 100, 111, 122)
+        pingo = Caixa(102, 91, 108, 97)
+        poeira = [Caixa(400 + 6 * k, 300, 402 + 6 * k, 303) for k in range(ciscos)]
+        return [haste, pingo, *letras, *poeira]
+
+    def test_com_mais_cisco_que_letra_o_pingo_ainda_se_une(self) -> None:
+        caixas = self._folha(ciscos=20)
+        unidas = unir_pingos(caixas, escala=23)
+        self.assertEqual(len(caixas) - 1, len(unidas), "o pingo ficou solto: o cisco puxou a mediana")
+        self.assertEqual(91, unidas[0].y1)
+
+    def test_sem_cisco_nada_muda(self) -> None:
+        caixas = self._folha(ciscos=0)
+        self.assertEqual(len(caixas) - 1, len(unir_pingos(caixas, escala=23)))
+
+    def test_folha_so_de_cisco_nao_quebra(self) -> None:
+        poeira = [Caixa(6 * k, 0, 6 * k + 2, 3) for k in range(5)]
+        self.assertEqual(5, len(unir_pingos(poeira, escala=23)))
+
 
 class ExclusaoTests(unittest.TestCase):
     def test_o_que_esta_dentro_do_diagrama_sai(self) -> None:
@@ -310,6 +397,50 @@ class ExclusaoTests(unittest.TestCase):
     def test_sem_diagrama_nada_muda(self) -> None:
         caixas = [Caixa(0, 0, 5, 8)]
         self.assertIs(caixas, excluir_diagramas(caixas, [], escala=10))
+
+
+class SerifaSoltaTests(unittest.TestCase):
+    """A serifa que o scan soltou do `s` está dentro do retângulo dele, e saía como letra: `isL` (2026-12-19).
+
+    Medidas do `Excelling at Chess Calculation`: o `s` de 14 x 19 px, a serifa de 8 x 7 no pé esquerdo, um
+    pixel abaixo dele.
+    """
+
+    S = Caixa(100, 50, 114, 69)
+    VIZINHAS = [Caixa(20 + 20 * k, 50, 36 + 20 * k, 70) for k in range(4)]
+
+    def _unir(self, letra: Caixa, pedaco: Caixa) -> list[Caixa]:
+        return unir_serifas([*self.VIZINHAS, letra, pedaco], escala=27)[len(self.VIZINHAS) :]
+
+    def test_a_serifa_do_s_volta_para_ele(self) -> None:
+        self.assertEqual([Caixa(100, 50, 114, 70)], self._unir(self.S, Caixa(100, 63, 108, 70)))
+
+    def test_o_defeito_volta_com_a_constante_desligada(self) -> None:
+        serifa = Caixa(100, 63, 108, 70)
+        with mock.patch.object(boxes, "SERIFA_SOLTA", False):
+            self.assertEqual([self.S, serifa], self._unir(self.S, serifa))
+
+    def test_o_ponto_sob_o_braco_do_r_fica(self) -> None:
+        # `draw.` e `orr.`: o ponto está inteiro dentro do retângulo da letra, mas na metade direita.
+        ponto = Caixa(107, 63, 113, 69)
+        self.assertEqual([self.S, ponto], self._unir(self.S, ponto))
+
+    def test_o_pingo_dentro_da_letra_alta_fica(self) -> None:
+        # É do `i` colado, e quem o resolve é `colados.cortar_pelo_pingo`.
+        alta, pingo = Caixa(100, 39, 130, 70), Caixa(102, 41, 107, 46)
+        self.assertEqual([alta, pingo], self._unir(alta, pingo))
+
+    def test_na_letra_alta_nem_o_pedaco_do_pe_se_une(self) -> None:
+        alta, pedaco = Caixa(100, 39, 130, 70), Caixa(102, 63, 109, 70)
+        self.assertEqual([alta, pedaco], self._unir(alta, pedaco))
+
+    def test_o_pedaco_no_alto_fica(self) -> None:
+        aspa = Caixa(101, 50, 106, 56)
+        self.assertEqual([self.S, aspa], self._unir(self.S, aspa))
+
+    def test_a_virgula_que_desce_da_linha_fica(self) -> None:
+        virgula = Caixa(101, 64, 106, 76)
+        self.assertEqual([self.S, virgula], self._unir(self.S, virgula))
 
 
 if __name__ == "__main__":  # pragma: no cover

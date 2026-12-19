@@ -344,9 +344,12 @@ def main() -> None:
     # arredondamento de escala é lida na construção dela; depois disso a chamada não tem efeito, e
     # em 125% o Qt arredonda para 100% e desenha a janela esticada -- o borrão da S-148 por outro
     # caminho. É a mesma pré-condição que `plataforma.consciencia_de_dpi` tem do lado do Tk.
-    from chess_diagram_ocr.qt.plataforma import instalar_borda, politica_de_escala
+    from chess_diagram_ocr.qt.plataforma import base_de_fontes, instalar_borda, politica_de_escala
 
     politica_de_escala()
+    # **A base de fontes também é escolhida na construção dela**: depois, o Qt já leu as fontes
+    # pelo DirectWrite, e as duas pausas de ~17 s da abertura já aconteceram. Ver a função.
+    base_de_fontes()
     # **E a borda de exceção, também antes dela** (S-800). Sem ela a exceção que escapa de um slot
     # é `qFatal` e o processo some sem uma linha de log; com ela, a que escapa daqui também vai
     # ao arquivo -- `stderr`, num processo sem console, não vai a lugar nenhum (S-127).

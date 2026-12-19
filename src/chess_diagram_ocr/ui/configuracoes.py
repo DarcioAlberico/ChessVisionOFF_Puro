@@ -18,14 +18,16 @@ preferência nova custa uma linha nesta tabela e um campo no dataclass, e nada m
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from chess_diagram_ocr import settings as preferencias
+from chess_diagram_ocr.config import DEFAULT_GLYPH_MODEL_PATH
 from chess_diagram_ocr.ui import strings
 
-__all__ = ["ABAS", "CAMPOS", "FORA_DA_JANELA", "Campo", "dpi", "ler", "max_boards", "trocar"]
+__all__ = ["ABAS", "CAMPOS", "FORA_DA_JANELA", "Campo", "dpi", "ler", "max_boards", "recusa", "trocar"]
 
 INTEIRO = "inteiro"
 DECIMAL = "decimal"
@@ -145,6 +147,42 @@ FORA_DA_JANELA: dict[str, str] = {
 }
 """Campos de `Settings` que a janela não mostra, com o motivo. O teste cobra que todo campo
 esteja aqui ou em `CAMPOS` -- uma preferência nova sem lugar declarado é o defeito de origem."""
+
+
+def _modelo_de_glifos(valor: object) -> str:
+    """Vazio é o de fábrica e grava; um caminho tem de ser o `.pt` que o `char_meta.json` descreve."""
+    caminho = str(valor).strip()
+    if not caminho:
+        return ""
+    from chess_diagram_ocr.text.modelo import motivo_da_recusa  # noqa: PLC0415 - numpy só quando há caminho
+
+    motivo = motivo_da_recusa(Path(caminho))
+    if not motivo:
+        return ""
+    fabrica = DEFAULT_GLYPH_MODEL_PATH
+    return f"{motivo}\n\nDeixe o campo vazio para usar o de fábrica, {fabrica.parent.name}/{fabrica.name}."
+
+
+CONFERENCIAS: dict[str, Callable[[object], str]] = {
+    "ocr.glyph_model": _modelo_de_glifos,
+}
+"""`secao.campo` -> o que diz por que o valor não grava (vazio: grava). A janela pergunta ao Salvar.
+
+Existe por causa de 2026-11-22: o seletor do «Modelo de glifos» aceitava qualquer `.pt`, o
+classificador de peças do diagrama foi gravado ali, e o erro só apareceu na primeira folha lida.
+O `glyph_disabled_reason` não confere o hash porque o rodapé o chama a cada tique."""
+
+
+def recusa(configuracao: preferencias.Settings) -> tuple[Campo, str] | None:
+    """O primeiro campo, na ordem da janela, que não grava como está, com o motivo. `None`: grava."""
+    for campo in CAMPOS:
+        conferir = CONFERENCIAS.get(campo.chave)
+        if conferir is None:
+            continue
+        motivo = conferir(ler(configuracao, campo))
+        if motivo:
+            return campo, motivo
+    return None
 
 
 def ler(configuracao: preferencias.Settings, campo: Campo) -> Any:

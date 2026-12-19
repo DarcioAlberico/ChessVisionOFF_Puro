@@ -985,6 +985,9 @@ b`), e consertá-la
   - *Reversão:* cada mudança de binarização ou filtro atrás de constante; desligada, volta a de hoje.
   - *Achado:* **é a poeira, e não a binarização nem linha que toca**: uma mancha entra na linha, estica a caixa, e o `psm 7` lê a folga como nada. E o limiar alto fecha a caixa do nome da partida, que virava quadro de largura inteira.
     `text/poeira.py` (`TIRAR_POEIRA`) e `quadros.MOLDURA_CRUZA_O_MEIO`. Trocar o Otsu **não entra**: parte as letras do glifo (7.532 inserções contra 1.150).
+  - *Achado (2026-12-19):* o scan também **solta pedaço da letra**: a serifa de baixo do `s` é um contorno à parte, dentro do retângulo dele, e saía como letra (`isL`, `firsLt`).
+    `boxes.unir_serifas` (`SERIFA_SOLTA`) a devolve. Só vale no pé esquerdo da letra baixa: à direita há ponto de verdade sob o braço do `r` e do `w`. Na prata, 30 folhas, o glifo
+    melhora em 6 e não piora em nenhuma; o ouro-dev, 63 folhas, fica idêntico. Desenhada em 12 livros fora do teste congelado.
   - *Achado:* por `cvoff-texto-prosa`, 27 folhas de 5 livros: perda de +9,19 [+3,74; +15,53] a **+0,16 [−1,73; +1,74]**, Tesseract de 10,74% a 1,71%, ouro limpo igual. A primeira publicação não se sustentou no crítico (+2,79, com *Dvoretsky* +8,50) e está substituída.
     **Parcial:** folhas do conserto estão nas 27; em 15 não vistas, **+1,87 [−0,52; +5,62]**, teto fora de 2. **E o perfil calibrado não existe** (S-703): nada disto viu scan real.
 - **S-715** · O leiaute de reserva. ✅ entregue em 2026-11-05.
@@ -1422,6 +1425,8 @@ ataca uma família da seção 1.6 e é medido pela régua — família e total.
   - *Saída:* zero `fi1`/`f1` em palavra do ouro-dev.
   - *Reversão:* constante.
   - *Achado:* família 14 → 0, zero `fi1`/`f1`. Só `1` e `|` contam como haste: com `l`, `h-file` saía `h-fie` na prata.
+  - *Achado (2026-12-19):* o `T` contado duas vezes é da mesma família. No *Excelling*, `This` saía `TThis` 9 vezes em 12 folhas: o corte parte o `Th` colado pela haste do `T`,
+    e o braço que sobra sobre o `h` faz o modelo ler `Th`. Um `T` encostado numa ligadura `Th` é o mesmo `T`.
 - **S-734** · Aspas duplas e apóstrofo (2,4%), medidos em `cru`: par de apóstrofos colados vira `"`; abre-aspas nunca vira `(`. ✅ entregue em 2026-11-06, com uma Saída não cumprida: ver o *Achado*.
   - *Verificação:* régua em `cru` (onde `—` e `-` e as aspas contam) da família aspas e pontuação.
   - *Saída:* aspas duplas zero no Capablanca e no Dvoretsky; pontuação ≤ 1/2 da de hoje.

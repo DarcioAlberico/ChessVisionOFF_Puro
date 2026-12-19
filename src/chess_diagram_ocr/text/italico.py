@@ -225,6 +225,33 @@ def pendor_da_linha(binaria: np.ndarray, caixas: Sequence[Caixa]) -> float | Non
     return _mediana_dos_boxes(pendor_do_box, binaria, caixas)
 
 
+def extremos_endireitados(
+    binaria: np.ndarray, caixas: Sequence[Caixa], inclinacao: float
+) -> list[tuple[float, float]]:
+    """`(esquerda, direita)` da tinta de cada caixa com a inclinação da linha desfeita, em pixels.
+
+    Cada ponto de tinta anda `inclinacao · (y - base)` em x, e a base é **uma só para a linha** (a mediana dos
+    fundos): com uma base por caixa, a caixa alta e a baixa andariam por réguas diferentes, e o vão entre elas
+    mudaria de mentira. A direita é exclusiva, como `Caixa.x2`. Caixa sem tinta anda pelo centro.
+
+    É o que `linhas.texto_da_linha(endireitados=)` usa para achar o espaço que o retângulo reto perde em
+    itálico: a cauda do `p` entra debaixo do `n`, e `on page` saía `onpage`. Ver `linhas.VAO_ENDIREITADO`.
+    """
+    if not caixas:
+        return []
+    base = float(np.median([c.y2 for c in caixas]))
+    extremos: list[tuple[float, float]] = []
+    for caixa in caixas:
+        ys, xs = np.nonzero(caixa.recortar(binaria))
+        if xs.size == 0:
+            desvio = inclinacao * ((caixa.y1 + caixa.y2) / 2 - base)
+            extremos.append((caixa.x1 + desvio, caixa.x2 + desvio))
+            continue
+        endireitado = xs + caixa.x1 + inclinacao * (ys + caixa.y1 - base)
+        extremos.append((float(endireitado.min()), float(endireitado.max()) + 1.0))
+    return extremos
+
+
 def _mediana_dos_boxes(
     medida: Callable[[np.ndarray, Caixa], float | None], binaria: np.ndarray, caixas: Sequence[Caixa]
 ) -> float | None:
@@ -315,6 +342,7 @@ __all__ = [
     "corrigir",
     "declarar",
     "e_italica",
+    "extremos_endireitados",
     "pendor_da_linha",
     "pendor_do_box",
 ]

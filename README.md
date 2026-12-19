@@ -86,6 +86,19 @@ em alguma casa, ambar, `?`) e **corrigido** (correcao feita no editor e ainda na
 `✎`), alem de lido, pronto e dispensado. Regra em `ui/recorte_do_diagrama.py` e
 `ui/page_overlay.py`; pintura em `qt/painel_de_recorte.py` e `qt/visor.py`.
 
+**O Resultado tambem anota as marcas impressas**, com a mesma paleta **Marcas** da conferencia
+da importacao, ao lado da paleta de pecas: bolinha, estrela, X, cruz e outra marca vao numa casa
+com um clique (no tabuleiro ou no recorte); seta, reta e moldura se desenham arrastando no
+tabuleiro. **Marcar esvazia a casa**, e a caixa que desliga isso aparece abaixo do material junto
+com a lista das marcas do diagrama. Como a imagem de um diagrama de pagina so existe depois do
+**Salvar**, as marcas ficam presas ao diagrama ate la -- trocar de diagrama ou de pagina e voltar
+as traz junto -- e vao para `data/marcas/anotacoes.json` com a amostra, pela imagem dela; dali
+em diante cada anotacao vai direto para o disco. A amostra aberta pela aba Dataset mostra a
+marca anotada antes, inclusive a da conferencia da importacao. O recorte mostra as marcas em
+contorno azul. **Ctrl+Z** desfaz a marca como desfaz a peca, e o clique que pos a marca e tirou a
+peca volta num passo so; depois do Salvar, desfazer tambem tira a marca do arquivo. Regra em
+`ui/marcas_do_editor.py`.
+
 ## Como a interface chegou aqui (Tkinter -> PyQt6)
 
 O produto foi em Tkinter + `ttkbootstrap` ate 2026-08-31, num arquivo `app_tkinter.py` de 2.327
@@ -1147,6 +1160,7 @@ src/chess_diagram_ocr/
   calibration.py        temperature scaling e curva de confiabilidade
   checkpoint.py         leitura e escrita de checkpoints, com metadados de treino
   config.py             classes de pecas, tamanhos, limiares e caminhos padrao
+  coordenadas_na_imagem.py  a regua 1-8/a-h desenhada na imagem do diagrama, lida pelo classificador de glifos: o lado das pretas onde a camada de texto nao alcanca (S-13)
   cor_por_livro.py      calibrador de cor por livro: a tinta do centro da casa contra as pecas corrigidas do mesmo livro (C5)
   dataset.py            dataset de treino, cache limitado e amostrador por tabuleiro
   dataset_browser.py    listar, filtrar, recorrigir e remover amostras
@@ -1319,7 +1333,7 @@ por tamanho ou por direito autoral:
 | Caminho | Conteudo | Por que fora |
 |---|---|---|
 | `PDF/` | livros de origem | material protegido por direito autoral |
-| `data/samples/` | 20.758 PNGs de tabuleiros, 17,1 GB | tamanho |
+| `data/samples/` | 23.872 PNGs de tabuleiros, 19,7 GB | tamanho |
 | `models/*.pt` | checkpoint treinado, ~8,7 MB | binario que muda a cada treino |
 | `PGN/` | saida gerada | reproduzivel a partir dos PDFs |
 | `pgn_database/` | sua base de partidas em PGN (as duas gigabases medidas aqui tem 18,9 GB) | material de terceiro, e o GitHub recusa acima de 100 MB |
