@@ -36,7 +36,7 @@ from urllib.parse import quote
 
 import chess.pgn
 
-from .arquivo_do_dono import ler_texto
+from .arquivo_do_dono import gravavel, ler, ler_texto
 from .atomic_io import atomic_write_json, atomic_write_text
 from .config import DATA_DIR, DEFAULT_READING_ORDER, PROJECT_ROOT, ReadingOrder
 from .ui.livros import caminho_canonico, mesmo_livro
@@ -484,6 +484,13 @@ def annotations_path_for(pdf_path: Path, *, directory: Path = DEFAULT_GALLERY_DI
     return Path(directory) / f"{Path(pdf_path).stem}.json"
 
 
+def _objeto_do_json(texto: str) -> dict[str, object]:
+    dados = json.loads(texto)
+    if not isinstance(dados, dict):
+        raise ValueError("o topo não é um objeto")
+    return dados
+
+
 def load_annotations(
     pdf_path: Path,
     *,
@@ -493,7 +500,8 @@ def load_annotations(
     """Lê as anotações do livro. Arquivo ausente ou corrompido devolve conjunto vazio.
 
     Falhar para o lado do vazio é seguro aqui pelo mesmo motivo do `settings.py`: o vazio é
-    "exporte como o pipeline decidiu", que é o comportamento anterior a este módulo.
+    "exporte como o pipeline decidiu", que é o comportamento anterior a este módulo. Quem impede que
+    esse vazio volte ao disco é `save_annotations`.
 
     O arquivo de **outro livro** de mesmo nome não é vazio nem é deste: levanta
     `GaleriaDeOutroLivro` (S-878).
@@ -531,8 +539,14 @@ def save_annotations(
     *,
     directory: Path = DEFAULT_GALLERY_DIR,
 ) -> Path:
-    """Grava de forma atômica (S-25) e devolve o caminho escrito. Ver `gravar_do_livro` (S-878)."""
-    return gravar_do_livro(annotations_path_for(pdf_path, directory=directory), pdf_path, annotations.to_dict())
+    """Grava de forma atômica (S-25) e devolve o caminho escrito. Ver `gravar_do_livro` (S-878).
+
+    `GravacaoRecusada` quando o arquivo que está lá não lê (S-812): `load_annotations` o abre vazio,
+    e gravar esse vazio apagaria o que a pessoa declarou no livro. O índice, que se refaz, não tem a trava.
+    """
+    caminho = annotations_path_for(pdf_path, directory=directory)
+    gravavel(ler(caminho, _objeto_do_json, dict))
+    return gravar_do_livro(caminho, pdf_path, annotations.to_dict())
 
 
 # ------------------------------------------------------- o extrato humano (S-115)

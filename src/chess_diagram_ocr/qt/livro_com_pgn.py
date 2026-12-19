@@ -60,6 +60,7 @@ from PyQt6.QtWidgets import (
 )
 
 from chess_diagram_ocr import livro_com_pgn as lp
+from chess_diagram_ocr.arquivo_do_dono import GravacaoRecusada
 from chess_diagram_ocr.atomic_io import atomic_write_bytes
 from chess_diagram_ocr.pgn_do_livro import IndiceDoLivro
 from chess_diagram_ocr.qt import tema
@@ -269,7 +270,12 @@ class LivroComPgn(QObject):
         )
         if not nome:
             return
-        if not lp.associar(pdf, nome):
+        try:
+            associado = lp.associar(pdf, nome)
+        except GravacaoRecusada as recusa:
+            self._dizer(str(recusa))
+            return
+        if not associado:
             self._dizer("O PDF aberto não pôde ser lido para guardar a associação.")
             return
         self._pdf = pdf
@@ -278,7 +284,12 @@ class LivroComPgn(QObject):
 
     def esquecer(self) -> None:
         pdf = self._pdf_atual()
-        if pdf is None or not lp.esquecer(pdf):
+        try:
+            esqueceu = pdf is not None and lp.esquecer(pdf)
+        except GravacaoRecusada as recusa:
+            self._dizer(str(recusa))
+            return
+        if not esqueceu:
             self._dizer("Este livro não tem PGN associado.")
             return
         self._pgn, self.indice, self._lendo, self._esperando, self.do_livro = None, None, None, None, []

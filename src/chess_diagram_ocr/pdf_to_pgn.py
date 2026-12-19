@@ -1069,13 +1069,19 @@ def write_gated_pgn(
     pessoa vai abrir para consertar, e mandá-lo sem o lance e a vez que ela já declarou faria
     o arquivo de revisão contradizer a galeria justamente onde ela trabalhou.
     """
-    marked = mark_duplicates(positions)
+    lidas = list(positions)
     duplicates: list[DiagramPosition] = []
     if dedupe:
-        duplicates = [position for position in marked if position.duplicate_of is not None]
-        marked = [position for position in marked if position.duplicate_of is None]
+        # As que passam no gate primeiro (`sorted` é estável): a cópia que fica é uma delas. Pela
+        # ordem do livro, a posição sumia do PGN quando a primeira cópia ia para a revisão.
+        por_veredito = sorted(
+            lidas, key=lambda lida: classify_position(lida, accept_threshold=accept_threshold)[0] != "accepted"
+        )
+        duplicates = [position for position in mark_duplicates(por_veredito) if position.duplicate_of is not None]
+        repetidas = {(position.page_index, position.diagram_index) for position in duplicates}
+        lidas = [position for position in lidas if (position.page_index, position.diagram_index) not in repetidas]
 
-    accepted, needs_review, rejected = partition_positions(marked, accept_threshold=accept_threshold)
+    accepted, needs_review, rejected = partition_positions(mark_duplicates(lidas), accept_threshold=accept_threshold)
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1192,6 +1198,7 @@ def save_pdf_positions_to_pgn(
 
     params = ScanParams(
         source_name=source_name,
+        source_hash=hash_do_arquivo(pdf_source if isinstance(pdf_source, (str, Path)) else None),
         model_path=str(Path(model_path)),
         # O caminho e sempre o mesmo `models/piece_classifier.pt`; o arquivo, nao (S-57).
         model_identity=checkpoint_identity(Path(model_path)),
@@ -1262,8 +1269,6 @@ def save_pdf_positions_to_pgn(
     cancelled = cancel_event is not None and cancel_event.is_set()
     if checkpoint:
         writer.flush()
-        if not cancelled:
-            writer.discard()
 
     # As anotacoes da galeria (S-67) sao carregadas aqui, e nao pedidas ao chamador: elas
     # pertencem ao livro, e ter de passa-las em toda chamada faria a GUI exportar com elas e
@@ -1281,7 +1286,7 @@ def save_pdf_positions_to_pgn(
     elif annotations is not None:
         anotacoes = annotations
 
-    return write_gated_pgn(
+    report = write_gated_pgn(
         positions,
         output_path,
         source_name=source_name,
@@ -1297,13 +1302,18 @@ def save_pdf_positions_to_pgn(
         lichess_links=lichess_links,
         provenance=Cabecalho(
             source_name=source_name,
-            source_hash=hash_do_arquivo(pdf_source if isinstance(pdf_source, (str, Path)) else None),
+            source_hash=params.source_hash,
             model_identity=checkpoint_identity(Path(model_path)),
             model_path=str(model_path),
             profile=_profile_summary(pdf_source),
             dpi=dpi,
         ),
     )
+    if checkpoint and not cancelled:
+        # Só agora: o `.pgn` aberto noutro programa recusa a gravação, e apagar o parcial antes
+        # dela jogava fora a varredura do livro inteiro.
+        writer.discard()
+    return report
 
 
 def _profile_summary(pdf_source: PdfSource) -> dict[str, Any]:

@@ -21,7 +21,7 @@ from chess_diagram_ocr import livro_com_pgn as lp
 
 if TEM_PYQT:
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QWidget
+    from PyQt6.QtWidgets import QFileDialog, QWidget
 
     from chess_diagram_ocr.qt.livro_com_pgn import LivroComPgn
 
@@ -137,6 +137,18 @@ class LivroComPgnTests(unittest.TestCase):
         self.assertEqual(self.pgn.resolve(), lp.pgn_associado(copia))
         self.assertTrue(lp.esquecer(copia))
         self.assertIsNone(lp.pgn_associado(self.pdf))
+
+    def test_o_arquivo_das_associacoes_que_nao_le_fica_como_esta(self) -> None:
+        """Ele era lido como vazio, e associar um livro apagava os `.pgn` de todos os outros."""
+        estragado = b'{"abc": {"pdf": "outro.pdf", "pgn": "outro.pgn"},}'
+        lp.ARQUIVO_DAS_ASSOCIACOES.write_bytes(estragado)
+        with mock.patch.object(QFileDialog, "getOpenFileName", return_value=(str(self.pgn), "")):
+            self.livro.carregar()
+        self.livro.esquecer()
+        self.assertEqual(estragado, lp.ARQUIVO_DAS_ASSOCIACOES.read_bytes())
+        self.assertEqual(2, len(self.ditos))
+        for dito in self.ditos:
+            self.assertIn("livros_com_pgn.json não pôde ser lido", dito)
 
     def test_a_pagina_lida_adota_a_posicao_e_o_lado_do_livro(self) -> None:
         self._com_pgn()

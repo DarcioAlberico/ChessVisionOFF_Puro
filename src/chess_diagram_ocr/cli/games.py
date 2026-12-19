@@ -45,6 +45,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from ..arquivo_do_dono import GravacaoRecusada
 from ..arvore_de_aberturas import DEFAULT_TREE_PATH, PROFUNDIDADE
 from ..arvore_de_aberturas import construir as construir_arvore
 from ..atomic_io import atomic_write_text
@@ -314,7 +315,12 @@ def _apply(book: Path, indice: GalleryIndex, matches: list[DiagramMatch], args: 
         gallery_dir=args.gallery_dir,
     )
     relatorio = modelo.apply_matches(matches, max_games=args.max_games)
-    save_annotations(book, modelo.annotations, directory=args.gallery_dir)
+    try:
+        save_annotations(book, modelo.annotations, directory=args.gallery_dir)
+    except GravacaoRecusada as recusa:
+        # Um livro com o JSON quebrado não pode levar os outros do `--all` junto.
+        logger.error("%s: nada gravado. %s", book.name, recusa)
+        return
     print(f"  gravados ................... {relatorio.fields} campo(s) em {relatorio.touched} diagrama(s)")
     print(f"  leituras confirmadas ....... {relatorio.confirmed}  ({relatorio.ambiguous} sem identificar a partida)")
     if relatorio.recovered:

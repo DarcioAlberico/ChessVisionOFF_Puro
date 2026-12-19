@@ -59,6 +59,10 @@ def partial_path_for(output_path: Path) -> Path:
     return output_path.with_suffix(".partial.jsonl")
 
 
+_IDENTIDADES = frozenset({"model_identity", "source_hash"})
+"""Os campos de `ScanParams` que só pesam quando os dois lados os registram."""
+
+
 @dataclass(frozen=True)
 class ScanParams:
     """O que precisa bater para um parcial poder ser continuado."""
@@ -100,9 +104,15 @@ class ScanParams:
     poder continuar um ao outro.
     """
 
+    source_hash: str = ""
+    """SHA-256 do PDF. O nome não distingue dois livros: `a/Livro.pdf` e `b/Livro.pdf` exportam no
+    mesmo `PGN/Livro.pgn`, e o parcial de um era continuado com as páginas do outro. Vazio (parcial
+    anterior, ou exportação a partir de bytes) não pesa, como em `model_identity`."""
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "source_name": self.source_name,
+            "source_hash": self.source_hash,
             "model_path": self.model_path,
             "model_identity": self.model_identity,
             "ocr_engine": self.ocr_engine,
@@ -119,6 +129,7 @@ class ScanParams:
     def from_dict(cls, raw: dict[str, Any]) -> ScanParams:
         return cls(
             source_name=str(raw.get("source_name", "")),
+            source_hash=str(raw.get("source_hash", "")),
             model_path=str(raw.get("model_path", "")),
             model_identity=str(raw.get("model_identity", "")),
             ocr_engine=str(raw.get("ocr_engine", "")),
@@ -135,14 +146,15 @@ class ScanParams:
         """Se um parcial gravado com `self` pode ser continuado por uma varredura `wanted`.
 
         Tudo tem de bater, com uma exceção: quando **um dos dois** não registra a identidade
-        do modelo, ela não pesa. É o caso de um parcial anterior à S-57, e recusá-lo por não
+        do modelo ou a do livro, ela não pesa. É o caso de um parcial anterior à S-57, e recusá-lo por não
         saber algo que ninguém lhe perguntou descartaria trabalho já feito por uma
         formalidade.
         """
-        if self.model_identity and wanted.model_identity:
-            return self.to_dict() == wanted.to_dict()
-        neutro = {"model_identity": ""}
-        return {**self.to_dict(), **neutro} == {**wanted.to_dict(), **neutro}
+        meu, pedido = self.to_dict(), wanted.to_dict()
+        return all(
+            meu[campo] == pedido[campo] or (campo in _IDENTIDADES and not (meu[campo] and pedido[campo]))
+            for campo in meu
+        )
 
 
 @dataclass
@@ -388,4 +400,6 @@ def _params_diff(stored: ScanParams, wanted: ScanParams) -> str:
         # e sem esta linha a mensagem diria "model_identity mudou" sem dizer o que isso quer
         # dizer para quem esta olhando.
         changes.append("o arquivo do modelo mudou desde o parcial (houve treino?)")
+    if stored.source_hash != wanted.source_hash and stored.source_hash and wanted.source_hash:
+        changes.append("o PDF não é o mesmo: outro livro com este nome, ou o arquivo foi trocado")
     return "; ".join(changes) or "sem diferença aparente"

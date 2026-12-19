@@ -60,6 +60,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from chess_diagram_ocr.arquivo_do_dono import GravacaoRecusada
 from chess_diagram_ocr.config import DEFAULT_PDF_DIR, DEFAULT_READING_ORDER
 from chess_diagram_ocr.gallery import (
     DiagramAnnotation,
@@ -1631,7 +1632,11 @@ class PainelDaGaleria(QWidget):
         self.estado.emit("Link do Lichess copiado. Nada saiu da máquina.")
 
     def _gravar(self) -> None:
-        caminho = self.model.save()
+        try:
+            caminho = self.model.save()
+        except GravacaoRecusada as recusa:
+            self.estado.emit(f"Galeria: {recusa}")
+            return
         if caminho is not None:
             self.estado.emit(f"Galeria: {self.model.annotated_count()} diagrama(s) anotado(s).")
 
