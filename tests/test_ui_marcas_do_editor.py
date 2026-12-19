@@ -44,15 +44,20 @@ class MarcasDoEditorTests(unittest.TestCase):
 
     def test_sem_amostra_a_marca_fica_em_memoria(self) -> None:
         """Um diagrama de página não tem imagem até o Salvar: não há chave para gravar."""
+        self.assertFalse(self.anotacoes.por_gravar(self.item), "sem marca não há o que perder")
         self.assertFalse(self.anotacoes.mudar(self.item, ESTRELA_EM_F6))
+        self.assertTrue(self.anotacoes.por_gravar(self.item))
         self.assertEqual(self.anotacoes.marcas_de(self.item), ESTRELA_EM_F6)
         self.assertFalse(self.anotacoes.no_disco(self.item))
         self.assertFalse(self.arquivo.exists())
+        self.anotacoes.mudar(self.item, mc.MarcasDoDiagrama())
+        self.assertFalse(self.anotacoes.por_gravar(self.item), "a marca tirada também não é trabalho")
 
     def test_salvar_leva_a_marca_pela_imagem_da_amostra(self) -> None:
         self.anotacoes.mudar(self.item, ESTRELA_EM_F6)
         png = self.png()
         self.assertTrue(self.anotacoes.gravou_amostra(self.item, png, livro="Caldeira.pdf"))
+        self.assertFalse(self.anotacoes.por_gravar(self.item), "gravada, ela já não se perde")
         entrada = self.gravado(mc.chave_da_imagem(png))
         assert entrada is not None
         self.assertEqual(entrada["casas"], {"f6": mc.ESTRELA_PRETA})
