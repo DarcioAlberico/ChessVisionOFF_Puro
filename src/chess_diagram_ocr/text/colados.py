@@ -263,20 +263,22 @@ def cortar_pelo_pingo(
     ]
     trocas: dict[int, list[Caixa]] = {}
     usados: set[int] = set()
+    letras = [i for i, c in enumerate(lista) if c.altura >= piso_de_letra]
+    x1, x2, y2 = np.array([(lista[i].x1, lista[i].x2, lista[i].y2) for i in letras], dtype=float).reshape(-1, 3).T
+    larga = x2 - x1 >= 0.7 * mediana
     for i_pingo in pingos:
         pingo = lista[i_pingo]
         centro = (pingo.x1 + pingo.x2) // 2
-        for i_base, base in enumerate(lista):
-            if i_base in trocas or base.altura < piso_de_letra or base.largura < 0.7 * mediana:
+        # O pingo fica logo acima da altura de x da base -- e não na linha de base de outra linha, que é
+        # onde a vírgula e o ponto final da linha de cima caem. Em vetor, e não num laço: num scan sujo são milhares
+        # de ciscos contra milhares de letras.
+        sob = (x1 <= centro) & (centro < x2) & (y2 - mediana - vao_maximo <= pingo.y2) & (pingo.y2 <= y2 - 0.5 * mediana)
+        for i_base in (letras[k] for k in np.flatnonzero(sob & larga)):
+            if i_base in trocas:
                 continue
-            if not base.x1 <= centro < base.x2:
-                continue
-            # O pingo fica logo acima da altura de x da base -- e não na linha de base de outra linha, que é
-            # onde a vírgula e o ponto final da linha de cima caem.
-            if not (base.y2 - mediana - vao_maximo <= pingo.y2 <= base.y2 - 0.5 * mediana):
-                continue
-            if _apoiado_numa_linha(pingo, lista, mediana, piso_de_letra):
+            if _apoiado_numa_linha(pingo, x1, x2, y2, mediana):
                 break
+            base = lista[i_base]
             pedacos = _pedacos_pelo_pingo(binaria, base, pingo, mediana)
             if pedacos is None:
                 continue
@@ -297,19 +299,16 @@ def cortar_pelo_pingo(
     return saida
 
 
-def _apoiado_numa_linha(pingo: Caixa, caixas: Sequence[Caixa], mediana: int, piso_de_letra: float) -> bool:
+def _apoiado_numa_linha(pingo: Caixa, x1: np.ndarray, x2: np.ndarray, y2: np.ndarray, mediana: int) -> bool:
     """O ponto tem letra ao lado com o pé na altura dele? Então é pontuação na linha de base, e não pingo.
 
     O pingo do `i` flutua: a letra mais próxima dele na linha termina meia altura de x abaixo. O ponto final e a
-    vírgula pousam onde a letra vizinha pousa.
+    vírgula pousam onde a letra vizinha pousa. Os vetores são os lados e o pé das letras da folha.
     """
     perto = 0.6 * mediana
-    for c in caixas:
-        if c.altura < piso_de_letra or c.x1 > pingo.x2 + perto or c.x2 < pingo.x1 - perto:
-            continue
-        if pingo.y1 - 0.15 * mediana <= c.y2 <= pingo.y2 + 0.3 * mediana:
-            return True
-    return False
+    ao_lado = (x1 <= pingo.x2 + perto) & (x2 >= pingo.x1 - perto)
+    no_pe = (pingo.y1 - 0.15 * mediana <= y2) & (y2 <= pingo.y2 + 0.3 * mediana)
+    return bool((ao_lado & no_pe).any())
 
 
 def _pedacos_pelo_pingo(

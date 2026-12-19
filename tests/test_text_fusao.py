@@ -166,6 +166,24 @@ class NumeroEReticenciaTests(unittest.TestCase):
     def test_o_sinal_que_ja_veio_na_palavra_nao_repete(self) -> None:
         self.assertEqual("white!", fundida("white !", "white!"))
 
+    def test_o_numero_partido_de_qualquer_jeito_sai_uma_vez_so(self) -> None:
+        """Em três pedaços, com a vírgula, e com o par caindo no primeiro pedaço em vez do último: `207 7` era a saída."""
+        for glifo, leitor in (("1 9 7 2", "1972"), ("20 7", "207"), ("197 2", "1972"), ("1 972,", "1972,"), ("197 2,", "1972,")):
+            for antes, depois in (("", ""), ("em ", " anos")):
+                with self.subTest(glifo=glifo, antes=antes):
+                    self.assertEqual(antes + leitor + depois, fundida(antes + glifo + depois, antes + leitor + depois))
+
+    def test_o_digito_que_os_dois_leram_nao_e_pedaco(self) -> None:
+        """O `1` de `Diagrama 1` é do livro: nem o número do lance seguinte nem o `13` o absorvem."""
+        self.assertEqual("Diagrama 1 12.♖f3", fundida("Diagrama 1 2.♖f3", "Diagrama 1 12.Rf3"))
+        self.assertEqual("Diagrama 1 13", fundida("Diagrama 1 3", "Diagrama 1 13"))
+        self.assertEqual("17.♔xf3", fundida("1 7.♔xf3", "17.Kxf3"), "o solto continua absorvido")
+
+    def test_a_palavra_de_uma_letra_nao_come_a_coluna_do_lance(self) -> None:
+        for linha in ("cxd5 e exd5", "leva a axb5", "after a axb5"):
+            with self.subTest(linha=linha):
+                self.assertEqual(linha, fundida(linha, linha))
+
 
 class RegraV3Tests(unittest.TestCase):
     """No scan, a notação em letra é do outro leitor, e só a figurina é de quem a vê."""

@@ -272,6 +272,13 @@ class ReservaTests(_ComLivro):
         lida = self.ler("glifo", [_crua("♘f3", 50)], leitor_de_linha=_Falso(folha=palavras), reserva=True)
         self.assertEqual(lida.texto(com_marcas=False), "♘f3")
 
+    def test_a_linha_do_glifo_sobre_duas_colunas_nao_sai_duas_vezes(self) -> None:
+        """A tabela de lances: o leitor parte a linha no vão, e o glifo a leu inteira. Saíam duas linhas `1.e4 c5`."""
+        y = int(50 * ESCALA)
+        palavras = [tesseract.Palavra("1.e4", 0.9, (180, y, 260, y + 40), linha=0), tesseract.Palavra("c5", 0.9, (800, y, 860, y + 40), linha=0)]
+        lida = self.ler("glifo", [_crua("1.e4 c5", 50)], leitor_de_linha=_Falso(folha=palavras), reserva=True)
+        self.assertEqual(sorted(linha.texto for linha in _linhas(lida)), ["1.e4", "c5"])
+
     def test_a_caixa_degenerada_nao_casa_com_nada(self) -> None:
         y = int(100 * ESCALA)
         palavras = [tesseract.Palavra("texto", 0.9, (180, y, 400, y + 40), linha=0)]

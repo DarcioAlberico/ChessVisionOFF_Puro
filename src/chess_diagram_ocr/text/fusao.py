@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Literal
 
 from . import lexico as _lexico
@@ -336,6 +336,7 @@ _PROMOCAO_COM_FIGURINA = re.compile(r"^(?:\d+\.+)?(?:[a-h]x)?[a-h][18]=?[♔-♟
 _NUMERO_COM_RETICENCIA = re.compile(r"^(\(?\d+)\.{3}")
 _NUMERO_SEM_RETICENCIA = re.compile(r"^(\(?\d+)\.{1,2}(?!\.)")
 _SO_PONTOS = re.compile(r"^\.{1,3}$")
+_FECHA_NUMERO = ",;:!?)"
 _SO_SINAL = re.compile(r"^[!?+#]+$")
 _LANCE_TORTO = re.compile(r"^(?:[&€£¢§¥$@%©®]x?[a-h][1-8lI|]|[A-JM-PR-Zi-z]x?[a-h][1-8])$")
 
@@ -460,8 +461,9 @@ class _LinhaAFundir:
         g, t = self.g[i], self.t[j]
         if _numero_colado(g, t) or (_SO_FIO.match(t) and any(c.isalnum() for c in g)):
             saida.append(self._do_glifo(i, t))
-        elif _completa_o_numero(g, t, saida):
-            saida[-1] = Token(t, "outro", saida[-1].texto + g, self.confianca.get(j), t)
+        elif pedacos := _pedacos_do_numero(g, t, saida):
+            del saida[-pedacos:]
+            saida.append(Token(t, "outro", t, self.confianca.get(j), t))
         elif self._o_leitor_vence(g, t, _bloqueado(self.bloqueados, j)):
             if OUVINTE_DE_VETOS is not None and _FIGURINA.search(g):
                 OUVINTE_DE_VETOS(g, t)
@@ -474,6 +476,9 @@ class _LinhaAFundir:
     def so_o_glifo_viu(self, i: int, saida: list[Token]) -> None:
         g = self.g[i]
         if _ja_veio(g, saida[-1].texto if saida else ""):
+            return
+        if _continua_o_numero(g, saida):
+            saida[-1] = replace(saida[-1], do_glifo=saida[-1].do_glifo + g)
             return
         if self._fica_sem_par(g, saida):
             saida.append(self._do_glifo(i))
@@ -522,11 +527,34 @@ class _LinhaAFundir:
         return e_notacao(g) or g.isdigit() or _ponto_da_reticencia(g, saida)
 
 
-def _completa_o_numero(do_glifo: str, do_leitor: str, saida: Sequence[Token]) -> bool:
-    """O glifo partiu o número (`1 3`) que o outro leitor leu inteiro (`13`), e este é o segundo pedaço."""
-    if not NUMERO_DO_GLIFO_NAO_SE_COLA or not do_glifo.isdigit() or not saida:
+def _pedacos_do_numero(do_glifo: str, do_leitor: str, saida: Sequence[Token]) -> int:
+    """Quantos dígitos soltos do fim de `saida` são o começo do número que o outro leitor leu inteiro: `1 9 7 2` e `1972`.
+
+    Só o dígito que ficou **sem par** é pedaço. O que o outro leitor também leu é outro número: `1 3` contra `1 13`.
+    """
+    if not NUMERO_DO_GLIFO_NAO_SE_COLA or not do_glifo.rstrip(_FECHA_NUMERO).isdigit():
+        return 0
+    junto = do_glifo
+    for quantos, token in enumerate(reversed(saida), start=1):
+        if not token.texto.isdigit() or token.do_leitor:
+            return 0
+        junto = token.texto + junto
+        if junto == do_leitor:
+            return quantos
+    return 0
+
+
+def _continua_o_numero(do_glifo: str, saida: Sequence[Token]) -> bool:
+    """O pedaço sem par do número que o outro leitor já escreveu inteiro no token de trás: o `7` de `20 7` e `207`."""
+    if not NUMERO_DO_GLIFO_NAO_SE_COLA or not saida or not do_glifo.rstrip(_FECHA_NUMERO).isdigit():
         return False
-    return saida[-1].texto.isdigit() and do_leitor == saida[-1].texto + do_glifo
+    anterior = saida[-1]
+    return (
+        anterior.origem == "outro"
+        and anterior.do_glifo.isdigit()
+        and anterior.texto.rstrip(_FECHA_NUMERO).isdigit()
+        and anterior.texto.startswith(anterior.do_glifo + do_glifo.rstrip(_FECHA_NUMERO))
+    )
 
 
 def _ja_veio(do_glifo: str, anterior: str) -> bool:
@@ -540,12 +568,15 @@ def _notacao_inteira(do_glifo: str, do_leitor: str, saida: list[Token]) -> str:
     """A notação do glifo com o número e a reticência que só o outro leitor viu inteiros. Tira de `saida` o dígito solto que
     ela absorve."""
     token = _com_reticencia(_numero_partido(do_glifo, do_leitor), do_leitor)
-    # O dígito que o glifo deixou solto antes do número (`1 7.♔xf3`) é absorvido aqui.
-    if token != do_glifo and saida and saida[-1].texto.isdigit() and do_leitor.lstrip("(").startswith(saida[-1].texto):
+    # O dígito que o glifo deixou solto antes do número (`1 7.♔xf3`) é absorvido aqui. Solto é sem par: o `1` de
+    # `Diagrama 1`, que o outro leitor também leu, é do livro.
+    solto = saida[-1].texto if saida and not saida[-1].do_leitor else ""
+    if token != do_glifo and solto.isdigit() and do_leitor.lstrip("(").startswith(solto):
         saida.pop()
     # A palavra que o glifo colou no lance (`of2.exf6`), com o `of` já vindo do outro leitor. Só palavra:
-    # o `..` de `.. Hf5` também vem de lá, e tirá-lo de `...♕f5` deixaria um ponto solto.
-    anterior = saida[-1].texto if saida and saida[-1].origem == "outro" else ""
+    # o `..` de `.. Hf5` também vem de lá, e tirá-lo de `...♕f5` deixaria um ponto solto. E só a que o glifo **não** leu à
+    # parte: em `cxd5 e exd5` ele leu o `e` e a captura, e a coluna é do lance.
+    anterior = saida[-1].texto if saida and saida[-1].origem == "outro" and not saida[-1].do_glifo else ""
     resto = token.removeprefix(anterior)
     return resto if resto != token and any(c.isalpha() for c in anterior) and e_notacao(resto) else token
 

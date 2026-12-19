@@ -1176,7 +1176,7 @@ class PaginaLida:
             return cls._de_json(dados)
         except PaginaInvalida:
             raise
-        except (TypeError, ValueError, KeyError) as erro:
+        except (TypeError, ValueError, KeyError, OverflowError) as erro:
             raise PaginaInvalida(f"a página não se lê: {type(erro).__name__}: {erro}") from erro
 
     @classmethod

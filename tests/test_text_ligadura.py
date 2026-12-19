@@ -12,6 +12,7 @@ from unittest import mock
 from glifo_sintetico import _lidos, _linha, _texto
 
 from chess_diagram_ocr.text import ligadura
+from chess_diagram_ocr.text.boxes import Caixa
 
 
 class LigaduraTests(unittest.TestCase):
@@ -46,6 +47,21 @@ class LigaduraTests(unittest.TestCase):
 
     def test_f1_de_palavra_vira_fl(self) -> None:
         self.assertEqual(self._ler([("f1", 15, 28), ("e", 12, 20), ("e", 12, 20)]), ("flee", 3))
+
+    def test_f1_no_fim_da_palavra_e_a_casa(self) -> None:
+        """`on f1 and`: as duas minúsculas que fazem dele um `fl` têm de ser da mesma palavra."""
+        letra = {"f1": ("f1", 15, 28)}
+        chars: list[tuple[str, float]] = []
+        caixas: list[Caixa] = []
+        x = 0
+        for palavra in (["o", "n"], ["f1"], ["a", "n", "d"]):
+            for c in palavra:
+                _c, largura, altura = letra.get(c, (c, 12, 20))
+                chars.append((c, 0.9))
+                caixas.append(Caixa(x, 40 - altura, x + largura, 40))
+                x += largura + 2
+            x += 14
+        self.assertEqual(["o", "n", "f1", "a", "n", "d"], [c for c, _ in ligadura.corrigir(chars, caixas)[1]])
 
     def test_f1_de_lance_fica(self) -> None:
         self.assertEqual(self._ler([("R", 15, 28), ("f1", 15, 28)]), ("Rf1", 2))

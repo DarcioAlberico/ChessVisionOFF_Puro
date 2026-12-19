@@ -1907,6 +1907,14 @@ def _e_lixo_da_reserva(tokens: Sequence[_fusao.Token], existe: Callable[[str], b
     return min((t.confianca for t in tokens if t.confianca is not None), default=0.0) < CONFIANCA_DE_LIXO
 
 
+def _na_mesma_linha(do_glifo: _boxes.Caixa, do_leitor: _boxes.Caixa) -> bool:
+    return (
+        do_glifo.altura <= 2 * do_leitor.altura
+        and min(do_glifo.y2, do_leitor.y2) - max(do_glifo.y1, do_leitor.y1) > 0.5 * do_leitor.altura
+        and min(do_glifo.x2, do_leitor.x2) > max(do_glifo.x1, do_leitor.x1)
+    )
+
+
 def _linhas_da_reserva(
     imagem: np.ndarray,
     retangulos: Sequence[Retangulo],
@@ -1929,28 +1937,23 @@ def _linhas_da_reserva(
     grupos: dict[tuple[int, int, int], list[_tesseract.Palavra]] = {}
     for palavra in palavras:
         grupos.setdefault((palavra.bloco, palavra.paragrafo, palavra.linha), []).append(palavra)
-    caixas: list[_boxes.Caixa] = []
-    tokens: list[list[_fusao.Token]] = []
-    for grupo in (pedaco for g in grupos.values() for pedaco in _partida_no_vao(g)):
-        caixa = _boxes.Caixa(
+    pedacos = [pedaco for g in grupos.values() for pedaco in _partida_no_vao(g)]
+    caixas = [
+        _boxes.Caixa(
             min(p.caixa[0] for p in grupo),
             min(p.caixa[1] for p in grupo),
             max(p.caixa[2] for p in grupo),
             max(p.caixa[3] for p in grupo),
         )
+        for grupo in pedacos
+    ]
+    pares = [next((i for i, c in enumerate(cruas_do_glifo) if _na_mesma_linha(c.caixa, caixa)), None) for caixa in caixas]
+    tokens: list[list[_fusao.Token]] = []
+    for grupo, i_par in zip(pedacos, pares, strict=True):
         confiancas = _tesseract.confiancas_por_token(grupo)
         texto = " ".join(p.texto for p in grupo)
-        par = next(
-            (
-                c
-                for c in cruas_do_glifo
-                if c.caixa.altura <= 2 * caixa.altura
-                and min(c.caixa.y2, caixa.y2) - max(c.caixa.y1, caixa.y1) > 0.5 * caixa.altura
-                and min(c.caixa.x2, caixa.x2) > max(c.caixa.x1, caixa.x1)
-            ),
-            None,
-        )
-        caixas.append(caixa)
+        # A linha do glifo que cobre dois pedaços não é par de nenhum: fundida com cada um, ela sairia inteira duas vezes.
+        par = cruas_do_glifo[i_par] if i_par is not None and pares.count(i_par) == 1 else None
         if par is not None:
             tokens.append(_fusao.fundir(par.texto, texto, existe=existe, confiancas_do_leitor=confiancas))
         else:

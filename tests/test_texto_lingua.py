@@ -116,7 +116,7 @@ class EstadoTests(unittest.TestCase):
         self.assertEqual(estado.contagem.palavras, relido.contagem.palavras)
 
     def test_o_json_estragado_vira_sem_lingua_e_nao_erro(self) -> None:
-        for dados in (None, [], "x", {"manual": "klingon", "detectada": 3, "folhas": "abc", "contagem": {"pontos": 1}}, {"folhas": ["x"]}):
+        for dados in (None, [], "x", {"manual": "klingon", "detectada": 3, "folhas": "abc", "contagem": {"pontos": 1}}, {"folhas": ["x"]}, {"folhas": [float("inf")]}, {"contagem": {"palavras": float("inf")}}):
             with self.subTest(dados=dados):
                 self.assertEqual("", LinguaDoLivro.de_json(dados).efetiva())
 
