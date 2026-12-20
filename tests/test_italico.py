@@ -306,6 +306,59 @@ class _DocumentoDeMentira:
         return self._paginas[indice]
 
 
+def _haste(img: np.ndarray, x_na_base: int, y_topo: int, y_fundo: int, *, base: int = 30, s: float = 0.35) -> None:
+    """Uma haste itálica de 3 px: na linha `y` ela está em `x_na_base + (base - y) * s`."""
+    for y in range(y_topo, y_fundo):
+        x = x_na_base + int((base - y) * s)
+        img[y, x : x + 3] = 255
+
+
+class EndireitadoTests(unittest.TestCase):
+    """O vão que o retângulo reto perde em itálico: `on page` saía `onpage` (2026-12-13)."""
+
+    def _n_e_p(self) -> tuple[np.ndarray, list[Caixa]]:
+        # A haste direita do `n` (só altura de x) e a do `p` (desce abaixo da base): a cauda do `p` pende para a
+        # esquerda e entra debaixo do `n`, e os dois retângulos ficam a 1 px um do outro.
+        img = np.zeros((50, 50), np.uint8)
+        _haste(img, 10, 10, 30)
+        _haste(img, 24, 10, 40)
+        n = Caixa(10, 10, 20, 30)
+        p = Caixa(21, 10, 34, 40)
+        self.assertTrue(img[:, 20].sum() == 0 and img[:, 21].any(), "o fixture mudou: os retângulos não estão a 1 px")
+        return img, [n, p]
+
+    def test_endireitada_a_haste_fica_da_largura_do_traco(self) -> None:
+        img, caixas = self._n_e_p()
+        (esq, dir_), _ = it.extremos_endireitados(img, caixas, 0.35)
+        self.assertLess(dir_ - esq, 5.0)
+
+    def test_o_vao_endireitado_e_o_que_o_retangulo_perdeu(self) -> None:
+        img, (n, p) = self._n_e_p()
+        (_, dir_n), (esq_p, _) = it.extremos_endireitados(img, [n, p], 0.35)
+        self.assertEqual(1, p.x1 - n.x2)
+        self.assertGreater(esq_p - dir_n, 9.0)
+
+    def test_a_linha_itálica_ganha_o_espaco(self) -> None:
+        from chess_diagram_ocr.text.linhas import texto_da_linha
+
+        img, caixas = self._n_e_p()
+        self.assertEqual("np", texto_da_linha(caixas, ["n", "p"]))
+        endireitados = it.extremos_endireitados(img, caixas, 0.35)
+        self.assertEqual("n p", texto_da_linha(caixas, ["n", "p"], endireitados=endireitados))
+
+    def test_inclinacao_zero_e_o_retangulo(self) -> None:
+        img, caixas = self._n_e_p()
+        self.assertEqual([(c.x1, c.x2) for c in caixas], it.extremos_endireitados(img, caixas, 0.0))
+
+    def test_caixa_sem_tinta_anda_pelo_centro(self) -> None:
+        # A base é a mediana dos fundos (20); o centro da caixa está 10 px acima dela, e anda -0,1 x 10.
+        extremos = it.extremos_endireitados(np.zeros((30, 30), np.uint8), [Caixa(0, 0, 10, 20)], 0.1)
+        self.assertEqual([(-1.0, 9.0)], extremos)
+
+    def test_sem_caixas_sem_extremos(self) -> None:
+        self.assertEqual([], it.extremos_endireitados(np.zeros((5, 5), np.uint8), [], 0.3))
+
+
 def _span(font: str = "Times", flags: int = 0, bbox=(0.0, 0.0, 100.0, 10.0)) -> dict:
     return {"font": font, "flags": flags, "bbox": bbox}
 

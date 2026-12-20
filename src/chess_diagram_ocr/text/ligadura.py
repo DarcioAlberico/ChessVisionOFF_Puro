@@ -9,6 +9,10 @@ A haste não tem como ser `1` de verdade: **nenhum lance tem `fi` antes do núme
 coluna. Por isso a primeira regra não pergunta ao léxico. Quando o token tem cara de notação por outro
 motivo (`peso_de_notacao`), ela fica quieta do mesmo jeito.
 
+**O `T` contado duas vezes é da mesma família** (2026-12-19): no `Excelling` o corte parte o `Th` colado pela
+haste do `T`, o braço direito dele fica sobre o `h`, e o modelo lê `Th` nesse pedaço -- `This` saía `TThis`. Um
+`T` antes da ligadura `Th`, com as caixas encostadas, é o mesmo `T`.
+
 `f1` é outro caso: é lance, e o modelo tem até a classe `f1`. Ele só vira `fl` quando vem seguido de
 ao menos duas minúsculas (`f1ee`, `f1ank`), o que lance nenhum faz.
 """
@@ -76,6 +80,8 @@ def corrigir(
                 saida.append((char, min(conf, lidos[k + 1][1])))
                 k += 2
                 continue
+        if char == "Th" and k and lidos[k - 1][0] == "T" and caixa.x1 <= caixas[k - 1].x2:
+            char = "h"
         if char == "f1" and _duas_minusculas(lidos, k + 1) and not _e_notacao(_antes(lidos, k)):
             novas.append(caixa)
             saida.append(("fl", conf))

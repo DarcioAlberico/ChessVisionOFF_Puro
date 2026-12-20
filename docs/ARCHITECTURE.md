@@ -171,7 +171,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `degradacao.py` | Escaneamento simulado de uma folha digital, sem mexer na geometria (S-704). |
 | `espacado.py` | O texto espaçado (*gesperrt*), que é ênfase e não são letras soltas (S-744). |
 | `fronteira.py` | O espaço que o vão entre as caixas não mostra, e o léxico como árbitro dele (S-732). |
-| `ligadura.py` | A ligadura sem o `1` a mais (S-733): `first` saía `fi1rst`, e `flee` saía `f1ee`. |
+| `ligadura.py` | A ligadura sem o `1` a mais (S-733): `first` saía `fi1rst`, `flee` saía `f1ee`, e `This`, `TThis`. |
 | `lingua.py` | A língua do livro: detectada pelas palavras funcionais das primeiras folhas lidas, e a escolhida à mão vence (S-723). |
 | `monitor_prosa.py` | O monitor da prosa sem referência: os sinais, o alarme que a medição deixou, e a folha-canário (S-763). |
 | `palavras_curtas.py` | As palavras curtas que o léxico não tem de propósito, para quem precisa delas (S-732, S-735). |
@@ -245,12 +245,12 @@ divisão, não o toolkit, que este documento descreve.
 | `painel_de_rotulagem.py` | A aba Rotulagem: a bancada de rotulagem e treino por livro da suíte, dentro desta janela. |
 | `painel_de_treino.py` | A tela de treino: a agenda do dia, o exercício e o placar (S-539 a S-541); a decisão é de `ui/treino_declarado.py`. |
 | `painel_principal.py` | O painel principal: os quatro painéis do diagrama como modos da aba `Livro`, e não como abas (OCR_UI passo 17). |
-| `paleta_de_marcas.py` | A paleta de marcas da conferência de importação: o que o próximo gesto põe no tabuleiro. |
+| `paleta_de_marcas.py` | A paleta de marcas da conferência de importação e do Resultado: o que o próximo gesto põe no tabuleiro. |
 | `paleta_de_pecas.py` | A paleta de peças da aba Resultado: doze peças, apagar e o pincel visível (S-65/S-506). |
 | `revisao_para_o_caderno.py` | *Trazer as correções da Revisão de texto*: o R7 de volta, do lado do tronco. |
 | `rolagem.py` | A aba que rola quando não cabe na tela (S-552). |
 | `rotulo.py` | O rótulo que encolhe em vez de empurrar a janela, e o separador de bloco (F9-C2). |
-| `tabuleiro_de_marcas.py` | O tabuleiro da conferência de importação: corrige peças e anota as marcas impressas. |
+| `tabuleiro_de_marcas.py` | O tabuleiro da conferência de importação e do Resultado: corrige peças e anota as marcas impressas. |
 | `trilho.py` | O trilho de páginas: uma miniatura por página, com estado, ao lado do visor (OCR_UI passo 17); o que cada uma diz é de `ui/trilho.py`. |
 | `vazio.py` | O estado vazio: título, frase e o botão que resolve, dentro do vazio (F9-C2). |
 | `correcao_no_livro.py` | A janela de «Corrigir em todas as folhas» (S-766): quem decide é `text/correcao_no_livro.py`, e aqui só se mostra a prévia. |
@@ -308,6 +308,7 @@ porque o teste dele continua verde medindo a decisão sozinha.
 | `viewport.py` | A vista da página: o que a roda faz, para onde o zoom puxa, quanto cabe (S-70). |
 | `page_overlay.py` | Onde estão os diagramas da página exibida, para desenhá-los e para clicá-los (S-68). |
 | `page_results.py` | Os resultados de OCR guardados por página, para navegar sem perder o reconhecimento, e o que a tela faz com a resposta de uma leitura (`responder_a_leitura`, S-867). |
+| `marcas_do_editor.py` | As marcas impressas dos diagramas abertos no Resultado: presas ao diagrama até o Salvar, e depois no `anotacoes.json` pela imagem da amostra; e o passo da pilha de desfazer com elas (`EstadoComMarcas`). |
 | `cortina.py` | A cortina de comparação: onde fica a divisa entre o antes e o depois (F9). |
 | `trilho.py` | O que o trilho de páginas diz de cada página (OCR_UI passo 17). |
 | `mesa.py` | A mesa de texto: o PDF à esquerda e o editor à direita, na própria janela (S-640/S-645). |
@@ -375,9 +376,10 @@ saíram com ela.
 
 Até 2026-08-31 a interface foi Tkinter + `ttk` + `ttkbootstrap`, e a recomendação escrita aqui era
 ficar no Tk, com a saída amarrada a dois gatilhos mensuráveis e não a gosto (S-53): a Fase 8 exigir
-sobreposição editável sobre a página renderizada, ou o `labels.csv` passar de 10 mil linhas. Hoje
-o `labels.csv` tem **5.321** linhas -- nenhum dos dois disparou (medido em 2026-09-01; o número
-é conferido por `tests/test_docs.py`, S-135).
+sobreposição editável sobre a página renderizada, ou o `labels.csv` passar de 10 mil linhas. Em
+2026-09-01 ele tinha 5.321 linhas, e nenhum dos dois tinha disparado. Hoje
+o `labels.csv` tem **23.421** linhas (medido em 2026-11-22; o número é conferido por
+`tests/test_docs.py`, S-135): o segundo gatilho disparou depois da troca de toolkit, não antes.
 
 **O que disparou foi outra coisa: a fronteira da S-31 pôde ser testada.** O pacote `qt/` nasceu
 como versão de teste (S-500), uma segunda janela sobre o mesmo `service.py`, para responder com
@@ -586,7 +588,7 @@ duplicado e uma linha para um arquivo que este repositório nunca teve.
 |---|---|---|
 | `data/labels.csv` | rótulos: imagem, FEN, lado a jogar, origem, split, e a confirmação de ilegalidade deliberada (`illegal_ok`) | sim |
 | `data/splits.csv` | partição treino/validação/teste, estável sob crescimento, atribuída às amostras novas pelo próprio treino (S-56) | sim |
-| `data/samples/` | os PNGs 800×800 dos tabuleiros | não (17,1 GB) |
+| `data/samples/` | os PNGs 800×800 dos tabuleiros | não (19,7 GB) |
 | `data/field_set.jsonl` | as páginas reais anotadas à mão: a régua de campo (S-41, S-77, S-95) | **sim** |
 | `data/quarantine.csv` | as linhas que o `cvoff-audit --fix` tirou do `labels.csv`, com o motivo | não — `.gitignore:28` |
 | `data/settings.json` | preferências do usuário, incluindo o endpoint remoto | não |
@@ -616,7 +618,7 @@ duplicado e uma linha para um arquivo que este repositório nunca teve.
 | `data/faixas_para_transcrever/` | os PNGs das 123 faixas de legenda exportados por `cvoff-texto-placar --exportar`, um por linha da referência, mais o `indice.json` que liga número a livro e página — **a imagem que os motores leem**, para a transcrição humana da S-183 | não — **sob demanda**: nasce no `--exportar` e é refeito a partir de `docs/metrics/texto_faixa_referencia.jsonl`. São recortes de PDF protegido, como o `review_cache` |
 | `data/djvu_convertidos/` | o PDF de cada livro em DjVu já aberto (`djvu_io`). Descartável: apagado, o livro é convertido de novo na abertura seguinte | não — **sob demanda**: nasce ao abrir o primeiro DjVu |
 | `data/importacao/` | o andamento de cada pasta aberta em *Importar imagens*: um `.json` por pasta e origem, com o status e a leitura de cada imagem. O que um lote decidiu vale para os outros, pelo caminho inteiro da imagem | não — **sob demanda**: nasce ao abrir a primeira pasta |
-| `data/marcas/anotacoes.json` | **as marcas impressas nos diagramas**, anotadas à mão na conferência da importação: as de casa por nome da casa e os traços em unidades de casa, pelo SHA-256 da imagem. É o rótulo do dataset de marcas e fica fora do `labels.csv` de propósito: a marca não é peça. Sem entrada quer dizer que ninguém anotou, e não que a imagem não tem marca. Arquivo ilegível desliga a paleta e nunca é sobrescrito | não — **sob demanda**: nasce na primeira anotação |
+| `data/marcas/anotacoes.json` | **as marcas impressas nos diagramas**, anotadas à mão na conferência da importação e no Resultado: as de casa por nome da casa e os traços em unidades de casa, pelo SHA-256 da imagem (no Resultado, a do PNG da amostra, que só existe depois do Salvar). É o rótulo do dataset de marcas e fica fora do `labels.csv` de propósito: a marca não é peça. Sem entrada quer dizer que ninguém anotou, e não que a imagem não tem marca. Arquivo ilegível desliga a paleta e nunca é sobrescrito | não — **sob demanda**: nasce na primeira anotação |
 | `data/marcas/teste_congelado.json` | **o teste do modelo de marcas**: os diagramas reais anotados, cada um com a amostra, o SHA-256 dela e o gabarito das casas no dia em que entrou (`teste_de_marcas.py`). Só cresce, por `cvoff-marcas congelar`: o caso que já estava não muda quando a imagem é reanotada, e amostra trocada depois do congelamento é acusada na medição. `cvoff-marcas treinar` tira estas amostras do treino, e o modelo treina só com marca sintética | não — **sob demanda**: nasce no primeiro `cvoff-marcas congelar` |
 | `models/*.pt` | checkpoints, com semente, split e métrica gravados | não |
 | `PGN/<livro>.pgn` | as posições aceitas | não |
@@ -636,7 +638,7 @@ cvoff-gallery --import-human    # o caminho de volta; o que é da pessoa vence o
 ```
 
 Toda escrita de arquivo de trabalho passa por `atomic_io`: grava num temporário e troca. O
-`labels.csv` é 5.321 rótulos de trabalho humano acumulado, e a interface o regrava inteiro a
+`labels.csv` é 23.421 rótulos de trabalho humano acumulado, e a interface o regrava inteiro a
 cada correção. Desde a S-57 o `.pt` também passa por ali — era o maior dos arquivos, o mais
 demorado de escrever, e o único cuja escrita acontece numa thread de fundo enquanto outra
 pode estar lendo o mesmo caminho.

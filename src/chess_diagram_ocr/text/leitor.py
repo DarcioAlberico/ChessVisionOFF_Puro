@@ -488,6 +488,8 @@ def segmentar(
     caixas = _boxes.unir_pingos(
         _poeira.sem_poeira(_boxes.caixas_de_caractere(binaria, escala=escala)), escala=escala, binaria=binaria
     )
+    # **E a serifa que o scan soltou do `s`** (`isL`, `wasL`), que está dentro do retângulo dele.
+    caixas = _boxes.unir_serifas(caixas, escala=escala)
     if empilhados:
         # **`:`, `;` e `=` são dois contornos**, e sem isto o classificador nunca vê nenhum dos
         # três inteiro -- ele responde `.` duas vezes, corretamente. Ver `text/empilhados.py`.
@@ -623,6 +625,7 @@ class _Classificacao:
     sem_nomes: frozenset[str]
     """O léxico sem os nomes próprios, para os cortes curtos (S-731, S-732)."""
     juntar_lance: bool
+    espaco_italico: bool = False
 
 
 def _classificar(
@@ -676,10 +679,19 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     return (caixas, lidos)
 
 
-def _texto_de(classificacao: _Classificacao, grupo: Sequence[_boxes.Caixa], lidos: Lidos) -> str:
+def _texto_de(
+    classificacao: _Classificacao, grupo: Sequence[_boxes.Caixa], lidos: Lidos, pendor: bool | None = None
+) -> str:
     from .linhas import texto_da_linha
 
-    texto = _colapsar_espaco(texto_da_linha(grupo, [char for char, _ in lidos]))
+    # **Na linha itálica o vão se mede também na tinta endireitada**: a cauda do `p` entra debaixo do `n`, e o
+    # retângulo reto perdia o espaço de `on page`. Ver `linhas.VAO_ENDIREITADO`.
+    endireitados = None
+    if pendor is True and classificacao.espaco_italico:
+        inclinacao = _italico.inclinacao_da_linha(classificacao.binaria, grupo)
+        if inclinacao is not None:
+            endireitados = _italico.extremos_endireitados(classificacao.binaria, grupo, inclinacao)
+    texto = _colapsar_espaco(texto_da_linha(grupo, [char for char, _ in lidos], endireitados=endireitados))
     texto = _fronteira.juntar(texto, classificacao.sem_nomes)  # `ga n ha ndo` (S-732)
     # **Só a notação separa `1 5` de `In 1968`**, e a geometria não: os dois vãos têm o mesmo tamanho. Ver
     # `text/notacao.py`, que traz a medição.
@@ -704,7 +716,7 @@ def _cru_do_grupo(
     grupo, lidos = _classificar(classificacao, grupo, recortes, pendor)
     if not lidos:
         return None
-    texto = _texto_de(classificacao, grupo, lidos)
+    texto = _texto_de(classificacao, grupo, lidos, pendor)
     if not texto:
         return None
     return _Cru(
@@ -784,7 +796,8 @@ def linhas_do_glifo(
     `italico` troca `/` por `l` em linha inclinada: em itálico o `l` é um traço pendido, que é o
     desenho do `/`. Ligada, e o **controle importa mais que o ganho** -- `1/2-1/2` é resultado de
     partida, e o `/` legítimo é preservado porque a linha dele não é itálica. Ver
-    `text/italico.py`.
+    `text/italico.py`. A mesma chave liga o espaço medido na tinta endireitada da linha itálica
+    (`onpage` -> `on page`, ver `linhas.VAO_ENDIREITADO`): as duas são a correção da linha inclinada.
 
     `juntar_lance` junta o número de lance que a segmentação partiu (`1 5` -> `15`), e **só
     dentro de fatia de notação** -- `In 1968` fica. Aplica-se apenas ao caminho do **glifo**: a
@@ -831,6 +844,7 @@ def linhas_do_glifo(
         lexico=lexico,
         sem_nomes=_dicionario.carregar(nomes=False) if opcoes.dicionario else frozenset(),
         juntar_lance=opcoes.juntar_lance,
+        espaco_italico=opcoes.italico,
     )
 
     # **O separador de colado** (S-186) parte um contorno que tem dois glifos, e o arbitro -- o proprio
@@ -843,6 +857,14 @@ def linhas_do_glifo(
             escala=escala,
             arbitro=arbitro_de_confianca(cinza, classificador),
             modo=opcoes.colados,
+        )
+        # **E o `i` colado pela serifa**, que o separador não vê (a caixa não é larga o bastante): o pingo solto
+        # dentro dela aponta a haste, e o classificador confirma que o pedaço é `i`. Ver `colados.cortar_pelo_pingo`.
+        caixas = _colados.cortar_pelo_pingo(
+            binaria,
+            caixas,
+            escala=escala,
+            ler=lambda pedacos: classificador.classificar([c.recortar(cinza) for c in pedacos]),
         )
 
     cruas: list[_Cru] = []

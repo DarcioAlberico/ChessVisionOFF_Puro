@@ -16,6 +16,7 @@ from chess_diagram_ocr.text.linhas import (
     CAIXA_CURTA,
     FOLGA_DE_COLUNA,
     FOLGA_DE_LINHA,
+    VAO_ENDIREITADO,
     envolve,
     ordem_em_faixa,
     quebrar_em_linhas,
@@ -176,6 +177,42 @@ class TextoTests(unittest.TestCase):
 
     def test_envolve_cobre_a_linha_inteira(self) -> None:
         self.assertEqual((0.0, 100.0, 74.0, 120.0), envolve([letra(0), letra(30), letra(60)]))
+
+
+
+class VaoEndireitadoTests(unittest.TestCase):
+    """O vão na tinta endireitada da linha itálica (2026-12-13): `onpage` -> `on page`.
+
+    Largura 14 nas duas caixas: o limite do retângulo é 0,42 x 14 = 5,88 e o do endireitado, 0,48 x 14 = 6,72."""
+
+    def setUp(self) -> None:
+        self.linha = [letra(0), letra(16)]  # 2 px de vão no retângulo
+
+    def test_o_endireitado_poe_o_espaco_que_o_retangulo_perdeu(self) -> None:
+        self.assertEqual("np", texto_da_linha(self.linha, ["n", "p"]))
+        self.assertEqual("n p", texto_da_linha(self.linha, ["n", "p"], endireitados=[(0, 12), (22, 36)]))
+
+    def test_o_endireitado_tem_corte_proprio_acima_do_do_retangulo(self) -> None:
+        # 6 px passa do 0,42 do retângulo e não do 0,48: a letra fina que pende diferente da mediana não parte.
+        self.assertGreater(VAO_ENDIREITADO, 0.42)
+        self.assertEqual("np", texto_da_linha(self.linha, ["n", "p"], endireitados=[(0, 12), (18, 32)]))
+
+    def test_o_endireitado_so_acrescenta(self) -> None:
+        linha = [letra(0), letra(30)]
+        self.assertEqual("n p", texto_da_linha(linha, ["n", "p"], endireitados=[(0, 20), (18, 40)]))
+
+    def test_digito_nao_se_parte(self) -> None:
+        # O `1` mora numa célula de largura fixa: `415` sairia `41 5`, e `1st`, `1 st`.
+        largo = [(0, 12), (22, 36)]
+        self.assertEqual("41", texto_da_linha(self.linha, ["4", "1"], endireitados=largo))
+        self.assertEqual("1s", texto_da_linha(self.linha, ["1", "s"], endireitados=largo))
+
+    def test_apostrofo_nao_se_parte(self) -> None:
+        self.assertEqual("o'", texto_da_linha(self.linha, ["o", "'"], endireitados=[(0, 12), (22, 36)]))
+
+    def test_um_par_de_extremos_por_caixa(self) -> None:
+        with self.assertRaises(ValueError):
+            texto_da_linha(self.linha, ["n", "p"], endireitados=[(0, 12)])
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -11,6 +11,10 @@ executável do motor UCI, e muito menos as épocas do treino, que eram um númer
 a sala). Gravar e fechar é o contrato inteiro, e é o que deixa esta janela sem estado
 próprio além do formulário.
 
+**O que ela recusa.** Um valor que `configuracoes.recusa` não aceita não grava: a janela fica
+aberta na aba dele e diz por quê. Hoje é só o «Modelo de glifos» com um `.pt` de outro treino,
+porque em 2026-11-22 o classificador de peças do diagrama foi gravado ali sem aviso nenhum.
+
 **Acessibilidade.** Todo controle recebe `accessibleName` = o rótulo da tabela, e a ajuda
 vira dica; é o que `caissa.ui.audit.teclado` cobra de cada diálogo do produto. O botão
 *Restaurar padrões* volta a tabela a `Settings()` -- os padrões de fábrica, que são os
@@ -22,6 +26,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -90,6 +95,13 @@ class DialogoDeConfiguracoes(QDialog):
             rotulo = QLabel(campo.rotulo, self)
             rotulo.setBuddy(controle)
             formularios[campo.secao].addRow(rotulo, controle)
+
+        # Por que *Salvar* não gravou (`configuracoes.recusa`); escondido até a primeira recusa.
+        self.lbl_recusa = QLabel(self)
+        self.lbl_recusa.setWordWrap(True)
+        self.lbl_recusa.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lbl_recusa.hide()
+        fora.addWidget(self.lbl_recusa)
 
         self.lbl_onde = QLabel(
             f"Gravado em {preferencias.DEFAULT_SETTINGS_PATH}. Vale a partir do próximo uso: "
@@ -200,8 +212,24 @@ class DialogoDeConfiguracoes(QDialog):
         return configuracoes.trocar(self._inicial, lidos)
 
     def accept(self) -> None:
+        """Grava o que a tela descreve, **menos** o valor que `configuracoes.recusa` não aceita.
+
+        Recusado, a janela fica aberta na aba do campo, com o foco nele e o motivo escrito abaixo
+        das abas -- e nada é entregue a `ao_salvar`.
+        """
+        novo = self.valores()
+        recusado = configuracoes.recusa(novo)
+        if recusado is not None:
+            campo, motivo = recusado
+            secoes = [secao for secao, _titulo in configuracoes.ABAS]
+            self.abas.setCurrentIndex(secoes.index(campo.secao))
+            self._controles[campo.chave].setFocus()
+            self.lbl_recusa.setText(f"Nada foi gravado. {campo.rotulo}: {motivo}")
+            self.lbl_recusa.show()
+            return
+        self.lbl_recusa.hide()
         if self._ao_salvar is not None:
-            self._ao_salvar(self.valores())
+            self._ao_salvar(novo)
         super().accept()
 
 

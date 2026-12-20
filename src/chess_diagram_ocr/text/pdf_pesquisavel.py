@@ -44,11 +44,12 @@ caractere fora dela sai da camada e entra na contagem.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from ..atomic_io import atomic_write_bytes
 from ..djvu_io import pdf_legivel
@@ -59,6 +60,7 @@ if TYPE_CHECKING:
     import fitz
 
 __all__ = [
+    "ANEXO_DOS_DIAGRAMAS",
     "FIGURINA_PARA_LETRA",
     "FONTE_DA_CAMADA",
     "PISO_DA_CAMADA",
@@ -392,6 +394,9 @@ class RelatorioDaCamada:
     do_caderno: int = 0
     """Páginas cuja camada veio do caderno do livro, corrigida à mão, e não do motor (S-614)."""
 
+    diagramas: int = 0
+    """Diagramas que o detector achou nas folhas lidas, gravados no anexo `ANEXO_DOS_DIAGRAMAS`."""
+
     escrito: Path | None = None
     seco: bool = False
     avisos: tuple[str, ...] = field(default_factory=tuple)
@@ -406,6 +411,8 @@ class RelatorioDaCamada:
             partes.append(f"{self.abaixo_do_piso} linha(s) abaixo do piso")
         if self.fora_da_fonte:
             partes.append(f"{self.fora_da_fonte} caractere(s) fora da fonte")
+        if self.diagramas:
+            partes.append(f"{self.diagramas} diagrama(s) anotado(s)")
         return " · ".join(partes)
 
 
@@ -559,11 +566,16 @@ def escrever_camada(
         nosso = _e_documento_nosso(livro)
         fontes: dict[int, object] = {int(getattr(lida, "pagina", -1)): lida for lida in lidas}
         fontes.update(do_caderno)
+        diagramas = _diagramas_anotados(livro) if nosso else {}
         for indice in sorted(fontes):
             lida = fontes[indice]
             if not 0 <= indice < livro.page_count:
                 avisos.append(f"a folha {indice + 1} não existe em {caminho.name}")
                 continue
+            caixas = _caixas_dos_diagramas(lida)
+            if caixas is not None:
+                diagramas[indice] = caixas
+                total = _somar(total, RelatorioDaCamada(diagramas=len(caixas)))
             folha = _sem_a_nossa_camada(livro, indice) if nosso else livro[indice]
             tinha = bool(folha.get_text().strip())
             if tinha and so_sem_camada:
@@ -597,6 +609,7 @@ def escrever_camada(
             )
 
         livro.set_metadata(_metadado_da_camada(livro, quando, piso, figurinas, do_caderno=total.do_caderno))
+        _anotar_diagramas(livro, diagramas)
         if not seco:
             # `garbage=1` leva junto os fluxos da camada antiga que `_sem_a_nossa_camada` soltou.
             payload = livro.tobytes(garbage=1)
@@ -654,6 +667,7 @@ def _somar(a: RelatorioDaCamada, b: RelatorioDaCamada) -> RelatorioDaCamada:
         abaixo_do_piso=a.abaixo_do_piso + b.abaixo_do_piso,
         ja_tinham_camada=a.ja_tinham_camada + b.ja_tinham_camada,
         do_caderno=a.do_caderno + b.do_caderno,
+        diagramas=a.diagramas + b.diagramas,
         escrito=b.escrito or a.escrito,
         seco=b.seco or a.seco,
         avisos=b.avisos or a.avisos,
@@ -684,6 +698,25 @@ def _metadado_da_camada(
     return atual
 
 
+ANEXO_DOS_DIAGRAMAS = "chessvisionoff-diagramas.json"
+"""O anexo do PDF pesquisável com as caixas dos diagramas que o detector achou em cada folha lida.
+
+**A camada de texto diz onde está o texto; nada no PDF dizia onde estão os diagramas.** Num livro
+escaneado eles são pixels da mesma imagem que o texto, e quem usa o PDF depois -- o tradutor que
+recompõe o livro, por exemplo -- precisaria detectá-los outra vez, com um detector pior. O detector
+já rodou na leitura (`ler_pagina` -> `detect_diagrams`), e as caixas estão na `PaginaLida`.
+
+Um anexo (embedded file), e não texto invisível nem anotação: não pinta, não entra na busca e não
+muda um pixel. JSON::
+
+    {"esquema": 1, "unidade": "pt", "paginas": {"40": [{"bbox": [x0, y0, x1, y1], "confianca": 0.97}]}}
+
+As chaves de `paginas` são o índice 0-based da folha; o bbox é em pontos do PDF, origem no
+topo-esquerda. **Folha lida sem diagrama aparece com lista vazia**: "o detector olhou e não achou"
+é diferente de "não olhou", que é a folha ausente. Uma rodada sobre a saída de outra troca as folhas
+que releu e mantém as demais.
+"""
+
 PRODUTOR = "ChessVisionOFF"
 """O começo do `producer` de todo PDF que este módulo grava -- a S-253 o estende, a S-210 o usa puro."""
 
@@ -693,6 +726,51 @@ MARCA_DA_CAMADA = "ChessVisionOFF S-210"
 
 def _e_marca_nossa(palavra: str) -> bool:
     return palavra.startswith((MARCA_DA_CAMADA, "camada=humana"))
+
+
+class CaixaAnotada(TypedDict):
+    """Um diagrama no anexo `ANEXO_DOS_DIAGRAMAS`: a caixa em pontos e a confiança do detector."""
+
+    bbox: list[float]
+    confianca: float
+
+
+def _caixas_dos_diagramas(lida: object) -> list[CaixaAnotada] | None:
+    """As caixas dos diagramas de uma folha lida (ou corrigida no caderno), em pontos. `None` quando a
+    folha não diz -- sem página de origem, ou em pixels."""
+    pagina = lida.origem if isinstance(lida, DocumentoRico) else lida
+    if pagina is None or getattr(pagina, "unidade", "pt") != "pt":
+        return None
+    return [
+        {"bbox": [round(float(v), 2) for v in bloco.bbox], "confianca": round(float(bloco.confianca), 3)}
+        for bloco in getattr(pagina, "diagramas", ())
+    ]
+
+
+def _diagramas_anotados(livro: fitz.Document) -> dict[int, list[CaixaAnotada]]:
+    """As caixas que uma rodada anterior anotou neste livro (ver `ANEXO_DOS_DIAGRAMAS`)."""
+    if ANEXO_DOS_DIAGRAMAS not in livro.embfile_names():
+        return {}
+    try:
+        dados = json.loads(livro.embfile_get(ANEXO_DOS_DIAGRAMAS))
+        return {int(k): cast("list[CaixaAnotada]", list(v)) for k, v in dados.get("paginas", {}).items()}
+    except (ValueError, AttributeError, TypeError):
+        return {}
+
+
+def _anotar_diagramas(livro: fitz.Document, diagramas: Mapping[int, list[CaixaAnotada]]) -> None:
+    """Grava (ou troca) o anexo com as caixas dos diagramas. Nenhuma folha lida, nenhum anexo."""
+    if not diagramas:
+        return
+    dados = {"esquema": 1, "unidade": "pt", "paginas": {str(k): diagramas[k] for k in sorted(diagramas)}}
+    conteudo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+    if ANEXO_DOS_DIAGRAMAS in livro.embfile_names():
+        # Apaga e anexa de novo: o `embfile_upd` do PyMuPDF 1.27 estoura com `bytes`.
+        livro.embfile_del(ANEXO_DOS_DIAGRAMAS)
+    livro.embfile_add(
+        ANEXO_DOS_DIAGRAMAS, conteudo, filename=ANEXO_DOS_DIAGRAMAS,
+        desc="ChessVisionOFF: caixas dos diagramas de cada folha lida",
+    )
 
 
 def _e_documento_nosso(livro: object) -> bool:

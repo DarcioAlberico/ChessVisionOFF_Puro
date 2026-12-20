@@ -188,12 +188,28 @@ VAO_MAXIMO_DO_PINGO = 0.40
 **É o guarda contra o merge atravessar a linha de texto**, e ele tem cicatriz no projeto de
 origem (F3.11). Entre linhas o vão é de ~1 escala; dentro do glifo é uma fração dela."""
 
+CISCO = 0.25
+"""Abaixo de quantas escalas uma caixa fica fora da mediana de altura de `unir_pingos` -- quando ela quebrou."""
+
+MEDIANA_QUEBRADA = 0.4
+"""Mediana de altura, em escalas, abaixo da qual ela não é a altura de letra nenhuma e o cisco sai da conta.
+
+Medido (2026-12-13): nas folhas limpas a mediana fica em ~0,74 da escala (Aagaard 20/27, Dvoretsky 22/29); no
+`Simple Chess` sujo, em 0,13-0,22 (3/24, 5/23). **Filtrar sempre foi tentado e recusado**: numa folha de notação o
+ponto e a vírgula são fatia grande, e sem eles a mediana sobe da altura de x para a de maiúscula -- a minúscula
+vira caixa curta e se funde (`♘e4` -> `♘a`, `h6` -> `ha`), e a pontuação some no Kmoch, no Nunn e no Dvoretsky."""
+
 HASTE_ESTREITA = 2.0
 """Quantas vezes mais alta que larga uma base precisa ser para valer a correção de itálico.
 
 **Só um traço carrega pingo.** `i` e `j` são haste (medido: 6 x 17 px numa página a 220 dpi); `a`
 e `e` são largos e o que pousa sobre eles é acento, não pingo. Restringir a correção à haste é o
-que a mantém longe do resto -- e do ponto final, cuja base costuma ser letra larga."""
+que a mantém longe do resto -- e do ponto final, cuja base costuma ser letra larga.
+
+**A largura que conta é a do traço endireitado** (2026-12-13): o retângulo de uma haste inclinada é
+mais largo que o traço por `inclinação x altura`. No *A Matter of Endgame Technique* a haste do `i`
+itálico mede 7 x 13 px (1,86 < 2) com inclinação 0,18: o traço tem 4,7 px, e era a própria
+inclinação que a reprovava como haste -- `Solution` saía `Solut2'on`. Endireitada, 2,79."""
 
 
 def _inclinacao_da_haste(binaria: np.ndarray | None, base: Caixa) -> float:
@@ -201,12 +217,54 @@ def _inclinacao_da_haste(binaria: np.ndarray | None, base: Caixa) -> float:
 
     Zero é "não corrige", e é o caminho normal: sem `binaria` (a maioria dos chamadores) e em
     qualquer base que não seja estreita, o deslocamento some e `unir_pingos` decide como sempre.
+
+    Estreita **depois de endireitada** (ver `HASTE_ESTREITA`), e a inclinação sai limitada a [-1, 1]:
+    é o limite que a janela horizontal de `unir_pingos` supõe, e itálico de livro fica em 0,1-0,3.
     """
-    if binaria is None or base.altura < HASTE_ESTREITA * base.largura:
+    if binaria is None or base.altura <= 0:
         return 0.0
     from .italico import inclinacao_do_box
 
-    return inclinacao_do_box(binaria, base) or 0.0
+    inclinacao = inclinacao_do_box(binaria, base) or 0.0
+    if not _so_endireitada_e_haste(base):
+        return max(-1.0, min(1.0, inclinacao))
+    # Reprovada pelo retângulo, só a inclinação **do itálico** a aprova: para a direita, e
+    # explicando a largura. Inclinação negativa numa letra larga é ruído de forma (medido no Kmoch:
+    # -0,26 e -0,30 em letras de 16 x 23), e não traço pendido.
+    largura_do_traco = base.largura - inclinacao * base.altura
+    if inclinacao <= 0 or base.altura < HASTE_ESTREITA * largura_do_traco:
+        return 0.0
+    return min(1.0, inclinacao)
+
+
+def _so_endireitada_e_haste(base: Caixa) -> bool:
+    """A base que o retângulo reprova como haste, e que só a largura endireitada pode aprovar."""
+    return base.altura < HASTE_ESTREITA * base.largura
+
+
+PINGO_DA_HASTE_ENDIREITADA = 1 / 3
+"""Altura máxima do pingo, em alturas da base, quando a base só é haste depois de endireitada.
+
+O pingo do `i` tem a espessura do traço: no Aagaard, 3 e 4 px sobre hastes de 13 e 14 (0,21-0,29).
+O que se oferecia a letras largas no Kmoch tinha 8 e 9 px sobre 23 (0,35-0,39) -- aspa, vírgula do
+alto --, e uni-lo apagava pontuação (`maakte,` -> `maakte`)."""
+
+
+def altura_de_letra(caixas: list[Caixa], *, escala: int) -> int:
+    """A mediana de altura das caixas, a régua de `unir_pingos` e de `colados.cortar_pelo_pingo`.
+
+    É a altura de x num texto corrido. Quando ela sai abaixo de `MEDIANA_QUEBRADA` escala, o cisco é maioria e
+    a conta é refeita sem ele (ver o comentário em `unir_pingos`). `1` para lista vazia.
+    """
+    alturas = sorted(c.altura for c in caixas)
+    if not alturas:
+        return 1
+    mediana = alturas[len(alturas) // 2] or 1
+    if escala and mediana < MEDIANA_QUEBRADA * escala:
+        sem_cisco = [a for a in alturas if a >= CISCO * escala]
+        if sem_cisco:
+            mediana = sem_cisco[len(sem_cisco) // 2]
+    return mediana
 
 
 def unir_pingos(
@@ -253,8 +311,13 @@ def unir_pingos(
     # haste de um `i` minúsculo tem 18. Com `0,65 x 30 = 19,5` a própria haste conta como curta,
     # não sobra base com que unir, e o merge nunca dispara: medido em 2026-08-22, foi exatamente
     # este erro que deixou `Defensive` sair `Defens1.ve` mesmo com a função ligada.
-    alturas = sorted(c.altura for c in caixas)
-    mediana = alturas[len(alturas) // 2] or 1
+    #
+    # **Mas quando o cisco é maioria, ele não vota** (2026-12-13). Num scan sujo a maior parte das caixas é
+    # poeira: no `Simple Chess` (folhas 106 e 136) 45-63% delas têm até 4 px, a mediana cai para 3-5 px, e o
+    # pingo do `i` (5-7 px) passa a contar como letra -- `simple` saía `s1'mp1e`. Só aí a conta é refeita sem o
+    # que mede menos de `CISCO` escala; a escala **filtra** a população, e não substitui a mediana. Ver
+    # `MEDIANA_QUEBRADA` para o porquê de não filtrar sempre.
+    mediana = altura_de_letra(caixas, escala=escala)
     piso_de_letra = CAIXA_CURTA * mediana
     vao_maximo = VAO_MAXIMO_DO_PINGO * mediana
 
@@ -305,20 +368,24 @@ def unir_pingos(
             if not 0 <= vao <= melhor_vao:
                 continue
             # **E a base tem de estar ao alcance na horizontal.** O deslocamento do itálico é
-            # `inclinacao × vao`, e a inclinação é limitada por construção: `pendor` vive em
-            # [-1, 1] (é uma diferença de centroides dividida pela largura) e `HASTE_ESTREITA`
-            # garante `largura/altura <= 0,5`, então `|inclinacao| <= 2 · 1 · 0,5 = 1`. Com isso o
-            # pingo nunca se desloca mais que `vao_maximo`, e uma base além dessa folga não pode
-            # sobrepô-lo -- é recusa por aritmética, e não por heurística.
-            if base.x1 > caixa.x2 + vao_maximo or base.x2 < caixa.x1 - vao_maximo:
+            # `inclinacao × (vao + meia altura do pingo)`, e `_inclinacao_da_haste` limita a
+            # inclinação a [-1, 1]. Com isso o pingo nunca se desloca mais que `vao_maximo` mais a
+            # meia altura dele, e uma base além dessa folga não pode sobrepô-lo -- é recusa por
+            # aritmética, e não por heurística.
+            alcance = vao_maximo + caixa.altura / 2
+            if base.x1 > caixa.x2 + alcance or base.x2 < caixa.x1 - alcance:
                 continue
             if outro not in inclinacoes:
                 inclinacoes[outro] = _inclinacao_da_haste(binaria, base)
             # **Só o pingo acima da haste é projetado**, e o sinal é o do itálico: o topo pende à
             # direita, então o pingo volta para a esquerda pelo tanto que a inclinação o levou.
+            # **A altura é a do centro do pingo**, e não a do fundo: é lá que ele está. Com o fundo,
+            # o pingo de 3 px do Aagaard andava ~0,6 px e parava em 0,51-0,53 contra os 0,55.
             deslocamento = (
-                -inclinacoes[outro] * (base.y1 - caixa.y2) if caixa.y2 <= base.y1 else 0.0
+                -inclinacoes[outro] * (base.y1 - (caixa.y1 + caixa.y2) / 2) if caixa.y2 <= base.y1 else 0.0
             )
+            if _so_endireitada_e_haste(base) and caixa.altura > PINGO_DA_HASTE_ENDIREITADA * base.altura:
+                deslocamento = 0.0
             if sobreposicao(caixa, base, deslocamento=deslocamento) < SOBREPOSICAO_MINIMA:
                 continue
             melhor, melhor_vao = outro, vao
@@ -344,6 +411,57 @@ def unir_pingos(
         )
 
     return [uniao.get(i, caixa) for i, caixa in enumerate(caixas) if i not in absorvido]
+
+
+SERIFA_SOLTA = True
+"""A reversão de `unir_serifas`."""
+
+BASE_BAIXA = 1.2
+"""Altura máxima da letra que `unir_serifas` completa, em alturas de letra. Na letra alta, o que está dentro do
+retângulo pode ser o pingo do `i` vizinho, e esse é de `colados.cortar_pelo_pingo`."""
+
+FRAGMENTO_MAXIMO = 0.6
+"""Lado máximo do pedaço, em alturas de letra. O maior visto tem 0,52: o bojo do `a` no Kmoch."""
+
+PE_DA_LETRA = 0.1
+"""A que distância do pé da letra o pedaço termina, em alturas de letra."""
+
+
+def unir_serifas(caixas: list[Caixa], *, escala: int) -> list[Caixa]:
+    """Devolve à letra baixa o pedaço do pé esquerdo que o scan soltou dela.
+
+    **O pedaço está dentro do retângulo da própria letra** (2026-12-19). No `Excelling at Chess Calculation` a
+    serifa de baixo do `s` é um contorno à parte, e saía como letra: `isL`, `wasL`, `firsLt`, `posLition`. Em 132
+    folhas de 12 livros, 234 caixas curtas moravam dentro de uma letra baixa, e no pé.
+
+    **O lado decide, e não a distância.** Os 218 da metade esquerda são serifa do `s` e bojo do `a`; entre os da
+    direita há ponto final de verdade, que o braço do `r` e do `w` cobre (`orr.`, `draw.`), e a distância à tinta
+    não os separa dos outros. Pontuação vem depois da letra, e por isso a da esquerda não pode ser.
+    """
+    if not SERIFA_SOLTA or not caixas or escala <= 0:
+        return caixas
+    altura = altura_de_letra(caixas, escala=escala)
+    curta = FRAGMENTO_MAXIMO * altura
+    letras = sorted(
+        (i for i, c in enumerate(caixas) if curta < c.altura <= BASE_BAIXA * altura), key=lambda i: caixas[i].y2
+    )
+    fins = [caixas[i].y2 for i in letras]
+    uniao: dict[int, Caixa] = {}
+    absorvidas: set[int] = set()
+    for indice, pedaco in enumerate(caixas):
+        if pedaco.altura > curta or pedaco.largura > curta:
+            continue
+        # 1 px de folga embaixo: a serifa solta desce um pixel abaixo do resto da letra.
+        perto = letras[bisect_left(fins, pedaco.y2 - 1) : bisect_right(fins, pedaco.y2 + PE_DA_LETRA * altura)]
+        for dona in perto:
+            letra = caixas[dona]
+            dentro = letra.x1 <= pedaco.x1 and pedaco.x2 <= letra.x2 and letra.y1 <= pedaco.y1
+            if dentro and pedaco.x1 + pedaco.x2 < letra.x1 + letra.x2:
+                atual = uniao.get(dona, letra)
+                uniao[dona] = Caixa(atual.x1, atual.y1, atual.x2, max(atual.y2, pedaco.y2))
+                absorvidas.add(indice)
+                break
+    return [uniao.get(i, c) for i, c in enumerate(caixas) if i not in absorvidas]
 
 
 def excluir_diagramas(
@@ -373,11 +491,16 @@ def excluir_diagramas(
 
 
 __all__ = [
+    "altura_de_letra",
+    "BASE_BAIXA",
     "CAIXA_CURTA",
     "FRACAO_MAXIMA_DE_CARACTERE",
+    "FRAGMENTO_MAXIMO",
     "MARGEM_DIAGRAMA",
     "MIN_AREA_GLIFO",
+    "PE_DA_LETRA",
     "PROPORCAO_MAXIMA",
+    "SERIFA_SOLTA",
     "SOBREPOSICAO_MINIMA",
     "VAO_MAXIMO_DO_PINGO",
     "Caixa",
@@ -385,4 +508,5 @@ __all__ = [
     "escala_de_texto",
     "excluir_diagramas",
     "unir_pingos",
+    "unir_serifas",
 ]

@@ -307,6 +307,16 @@ class ArquivoDeMarcas:
         entrada = self._entradas.get(chave)
         return None if entrada is None else dict(entrada)
 
+    def chave_da_amostra(self, amostra: str) -> str | None:
+        """A chave da anotação ligada a este PNG de `samples/`, ou `None`.
+
+        A importação anota pela imagem de origem e liga a amostra depois; quem abre a amostra pela
+        aba Dataset só tem o PNG, e é pelo nome dele que acha a anotação feita na conferência.
+        """
+        if not amostra:
+            return None
+        return next((chave for chave, entrada in self._entradas.items() if entrada.get("amostra") == amostra), None)
+
     def gravar(
         self,
         chave: str,

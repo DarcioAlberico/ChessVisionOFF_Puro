@@ -55,6 +55,38 @@ class EscalaTests(unittest.TestCase):
             plataforma.politica_de_escala()
             self.assertEqual(os.environ["QT_SCALE_FACTOR_ROUNDING_POLICY"], "Round")
 
+    def test_no_windows_a_lista_de_fontes_vem_do_gdi(self) -> None:
+        """A base do DirectWrite punha duas pausas de ~17 s na abertura (ver `base_de_fontes`)."""
+        import os
+
+        with mock.patch.dict("os.environ", {}, clear=False), mock.patch.object(sys, "platform", "win32"):
+            os.environ.pop("QT_QPA_PLATFORM", None)
+            posta = plataforma.base_de_fontes()
+            self.assertEqual(os.environ["QT_QPA_PLATFORM"], "windows:fontengine=gdi")
+        self.assertEqual(posta, plataforma.PLATAFORMA_COM_FONTES_PELO_GDI)
+
+    def test_quem_ja_escolheu_a_plataforma_manda(self) -> None:
+        """Sem isto a suíte sairia do `offscreen`, e voltar ao DirectWrite pediria editar código."""
+        import os
+
+        for posta in ("offscreen", "windows"):
+            with (
+                self.subTest(posta=posta),
+                mock.patch.dict("os.environ", {"QT_QPA_PLATFORM": posta}),
+                mock.patch.object(sys, "platform", "win32"),
+            ):
+                self.assertIsNone(plataforma.base_de_fontes())
+                self.assertEqual(os.environ["QT_QPA_PLATFORM"], posta)
+
+    def test_fora_do_windows_a_plataforma_fica_com_o_qt(self) -> None:
+        """`windows:...` noutro sistema é uma plataforma que não existe, e a janela não abriria."""
+        import os
+
+        with mock.patch.dict("os.environ", {}, clear=False), mock.patch.object(sys, "platform", "linux"):
+            os.environ.pop("QT_QPA_PLATFORM", None)
+            self.assertIsNone(plataforma.base_de_fontes())
+            self.assertNotIn("QT_QPA_PLATFORM", os.environ)
+
     def test_o_dpi_de_referencia_e_o_mesmo_dos_dois_lados(self) -> None:
         """As duas janelas do mesmo produto não podem discordar sobre o que é 100%."""
         self.assertEqual(plataforma.DPI_DE_REFERENCIA, plataforma_tk.DPI_DE_REFERENCIA)
