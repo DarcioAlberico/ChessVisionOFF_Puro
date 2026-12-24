@@ -169,6 +169,17 @@ class CamadaTests(unittest.TestCase):
             with self.subTest(secao=secao):
                 self.assertIn(secao, texto)
 
+    def test_o_texto_que_nao_coube_e_dito_e_nao_contado(self) -> None:
+        """O bloco corrigido maior que a caixa fica fora da camada: o relatório não pode contá-lo como escrito."""
+        doc = _documento(self.livro, texto="palavra " * 400)
+        folha = PP.escrever(doc, self.pasta / "folha.pdf")
+        livro = PP.escrever_camada([], self.pasta / "livro_novo.pdf", origem=self.livro, corrigidas={0: doc})
+        self.assertEqual((0, 0), (folha.trechos, folha.caracteres))
+        self.assertEqual((0, 0), (livro.linhas, livro.caracteres))
+        for relatorio in (folha, livro):
+            self.assertEqual(1, relatorio.nao_couberam)
+            self.assertTrue(any("não coube" in aviso for aviso in relatorio.avisos), relatorio.avisos)
+
 
 class LatinoTests(unittest.TestCase):
     def test_o_que_a_fonte_nao_escreve_e_contado_e_nao_trocado(self) -> None:

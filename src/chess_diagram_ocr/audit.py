@@ -457,8 +457,14 @@ def apply_side_to_move_fixes(csv_path: Path, report: AuditReport) -> int:
     store = LabelStore(csv_path)
     applied = 0
     with store.transaction() as tx:
+        # A coluna que declara a vez vale mais que a FEN (`resolved_side_to_move`): corrigir só a FEN
+        # deixava a amostra com a vez errada. Quem não a declarava continua sem declarar.
+        declaradas = {entry.filename for entry in tx.read() if entry.side_to_move}
         for filename, suggested in fixes.items():
-            if tx.update(filename, fen=suggested):
+            campos = {"fen": suggested}
+            if filename in declaradas:
+                campos["side_to_move"] = suggested.split()[1]
+            if tx.update(filename, **campos):
                 applied += 1
     return applied
 

@@ -91,6 +91,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -322,8 +323,7 @@ da Ruy Lopez fechada. O `nullif` transforma o zero em ausência, e o `min` de do
 SQLite devolve NULL se qualquer um for NULL: por isso os dois `coalesce` de reserva, que respondem
 quando só um dos lados tem ano. Ver `_fundir`, que faz o mesmo com o `min` de agregação."""
 
-_UPSERT = (
-    "INSERT INTO ramos VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+_SOMAR_AO_QUE_HA = (
     "ON CONFLICT(chave, lance) DO UPDATE SET "
     "n = n + excluded.n, brancas = brancas + excluded.brancas, "
     "empates = empates + excluded.empates, pretas = pretas + excluded.pretas, "
@@ -331,6 +331,7 @@ _UPSERT = (
     "soma_ano = soma_ano + excluded.soma_ano, com_ano = com_ano + excluded.com_ano, "
     f"ano_min = {_MENOR_ANO}, ano_max = max(ano_max, excluded.ano_max)"
 )
+_UPSERT = f"INSERT INTO ramos VALUES (?,?,?,?,?,?,?,?,?,?,?,?) {_SOMAR_AO_QUE_HA}"
 
 _LER = (
     "SELECT lance, n, brancas, empates, pretas, soma_elo, com_elo, soma_ano, com_ano, ano_min, ano_max "
@@ -511,9 +512,12 @@ def _pedaco(argumento: tuple[Path, int, int, int, str]) -> tuple[int, str]:
                         _descarregar(conexao, acumulado)
                     movetext, cabecalho, aberta = [], {}, True
                 casado = _RE_HEADER.match(decodificar_linha(linha).rstrip())
-                if casado is not None and casado.group(1) in _CAMPOS:
-                    cabecalho[casado.group(1)] = casado.group(2)
-                continue
+                if casado is not None:
+                    if casado.group(1) in _CAMPOS:
+                        cabecalho[casado.group(1)] = casado.group(2)
+                    continue
+                if not movetext:
+                    continue  # header torto; com movetext, e o `[%clk` de um comentario (ver `games_db`)
             texto = linha.strip()
             if texto:
                 movetext.append(decodificar_linha(texto))
@@ -539,6 +543,24 @@ def _tarefas(bases: Sequence[Path], workers: int, profundidade: int, pasta: Path
     return tarefas
 
 
+def _somar_parciais(conexao: sqlite3.Connection, parciais: Sequence[str]) -> None:
+    """Soma estes parciais, anexados todos de uma vez, aos ramos que a conexão já tem."""
+    for numero, parcial in enumerate(parciais):
+        conexao.execute(f"ATTACH DATABASE ? AS p{numero}", (parcial,))
+    uniao = " UNION ALL ".join(f"SELECT * FROM p{numero}.ramos" for numero in range(len(parciais)))
+    with conexao:
+        conexao.execute(
+            "INSERT INTO ramos SELECT chave, lance, sum(n), sum(brancas), sum(empates), "
+            "sum(pretas), sum(soma_elo), sum(com_elo), sum(soma_ano), sum(com_ano), "
+            # `min` de agregacao pula NULL sozinho, entao aqui basta um `coalesce`. O `WHERE true` e
+            # exigencia do analisador do SQLite: sem ele o `ON CONFLICT` e lido como o `ON` de uma juncao.
+            f"coalesce(min(nullif(ano_min, 0)), 0), max(ano_max) FROM ({uniao}) WHERE true "
+            f"GROUP BY chave, lance ORDER BY chave, lance {_SOMAR_AO_QUE_HA}"
+        )
+    for numero in range(len(parciais)):
+        conexao.execute(f"DETACH DATABASE p{numero}")
+
+
 def _fundir(destino: Path, parciais: Sequence[str], profundidade: int, marca: str, partidas: int) -> int:
     """Soma os parciais num arquivo só, e devolve quantos ramos ficaram.
 
@@ -546,31 +568,34 @@ def _fundir(destino: Path, parciais: Sequence[str], profundidade: int, marca: st
     linhas; lê-las de volta para o Python custaria mais que a passada que as produziu. O `GROUP
     BY` ordena por `(chave, lance)`, que é exatamente a ordem da árvore de destino -- então a
     inserção anda para a frente numa folha por vez em vez de sondar a árvore por linha.
+
+    **De tantos em tantos quantos o SQLite anexa** -- dez, por compilação. Duas bases numa máquina de
+    doze núcleos já passam disso, e a falha vinha depois da passada inteira. O segundo grupo em diante
+    soma ao que o primeiro gravou.
+
+    **Num `.parcial` ao lado, que só então toma o lugar da árvore**: apagá-la antes deixava quem
+    tinha uma sem nenhuma quando a fusão falhava.
     """
     destino.parent.mkdir(parents=True, exist_ok=True)
-    if destino.exists():
-        destino.unlink()
-    conexao = sqlite3.connect(str(destino))
+    parcial_do_destino = destino.with_name(destino.name + ".parcial")
+    parcial_do_destino.unlink(missing_ok=True)
+    try:
+        ramos = _fundir_em(parcial_do_destino, parciais, profundidade, marca, partidas)
+        os.replace(parcial_do_destino, destino)
+    finally:
+        parcial_do_destino.unlink(missing_ok=True)
+    return ramos
+
+
+def _fundir_em(arquivo: Path, parciais: Sequence[str], profundidade: int, marca: str, partidas: int) -> int:
+    conexao = sqlite3.connect(str(arquivo))
     try:
         conexao.execute("PRAGMA journal_mode = OFF")
         conexao.execute("PRAGMA synchronous = OFF")
         _preparar(conexao)
-        uniao = []
-        for numero, parcial in enumerate(parciais):
-            conexao.execute(f"ATTACH DATABASE ? AS p{numero}", (parcial,))
-            uniao.append(f"SELECT * FROM p{numero}.ramos")
-        if uniao:
-            with conexao:
-                conexao.execute(
-                    "INSERT INTO ramos SELECT chave, lance, sum(n), sum(brancas), sum(empates), "
-                    "sum(pretas), sum(soma_elo), sum(com_elo), sum(soma_ano), sum(com_ano), "
-                    # `min` de agregacao pula NULL sozinho, entao aqui basta um `coalesce`.
-                    "coalesce(min(nullif(ano_min, 0)), 0), max(ano_max) FROM ("
-                    + " UNION ALL ".join(uniao)
-                    + ") GROUP BY chave, lance ORDER BY chave, lance"
-                )
-        for numero in range(len(parciais)):
-            conexao.execute(f"DETACH DATABASE p{numero}")
+        por_vez = conexao.getlimit(sqlite3.SQLITE_LIMIT_ATTACHED)
+        for grupo in batched(parciais, por_vez, strict=False):
+            _somar_parciais(conexao, grupo)
         (ramos,) = conexao.execute("SELECT count(*) FROM ramos").fetchone()
         _gravar_meta(
             conexao,

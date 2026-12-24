@@ -58,6 +58,9 @@ def corrigir(
     if not LIGADO or not lidos or len(lidos) != len(caixas):
         return (list(caixas), list(lidos))
 
+    from .dicionario import palavras
+
+    fim_da_palavra = [fim for inicio, fim in palavras(caixas, lidos) for _ in range(inicio, fim)]
     novas: list[Caixa] = []
     saida: list[tuple[str, float]] = []
     k = 0
@@ -82,7 +85,7 @@ def corrigir(
                 continue
         if char == "Th" and k and lidos[k - 1][0] == "T" and caixa.x1 <= caixas[k - 1].x2:
             char = "h"
-        if char == "f1" and _duas_minusculas(lidos, k + 1) and not _e_notacao(_antes(lidos, k)):
+        if char == "f1" and _duas_minusculas(lidos, k + 1, fim_da_palavra[k]) and not _e_notacao(_antes(lidos, k)):
             novas.append(caixa)
             saida.append(("fl", conf))
             k += 1
@@ -97,8 +100,9 @@ def _antes(lidos: Sequence[tuple[str, float]], k: int) -> list[str]:
     return [c for c, _ in lidos[max(0, k - 3) : k]]
 
 
-def _duas_minusculas(lidos: Sequence[tuple[str, float]], k: int) -> bool:
-    proximas = [c for c, _ in lidos[k : k + 2]]
+def _duas_minusculas(lidos: Sequence[tuple[str, float]], k: int, fim: int) -> bool:
+    """As duas caixas seguintes são minúsculas **da mesma palavra**: em `on f1 and`, o `an` é da palavra de lá."""
+    proximas = [c for c, _ in lidos[k : min(k + 2, fim)]]
     return len(proximas) == 2 and all(len(c) == 1 and c.isalpha() and c.islower() for c in proximas)
 
 

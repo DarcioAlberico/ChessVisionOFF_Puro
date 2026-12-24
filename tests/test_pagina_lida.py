@@ -141,6 +141,12 @@ class SerializacaoTests(unittest.TestCase):
             PaginaLida.de_json(dados)
         self.assertIn("99", str(erro.exception))
 
+    def test_um_numero_que_nao_cabe_recusa(self) -> None:
+        """`1e999` no JSON é infinito, e `int(inf)` dá `OverflowError`, que nenhum leitor de arquivo espera."""
+        dados = {**_pagina_cheia().para_json(), "pagina": float("inf")}
+        with self.assertRaises(PaginaInvalida):
+            PaginaLida.de_json(dados)
+
     def test_uma_unidade_desconhecida_recusa(self) -> None:
         """Perder a unidade é o defeito silencioso que `UNIDADES` existe para não ter."""
         dados = _pagina_cheia().para_json()

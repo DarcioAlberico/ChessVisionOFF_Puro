@@ -41,8 +41,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from .arquivo_do_dono import ler_texto
-from .atomic_io import atomic_write_json
+from .arquivo_do_dono import Leitura, gravar_json, gravavel, ler
 from .config import DATA_DIR
 from .pgn_do_livro import IndiceDoLivro, lance_da_legenda
 from .text.notacao import LETRA_DA_FIGURINA
@@ -488,12 +487,17 @@ Texto, `text.caderno.identidade_de`), e não o caminho: o livro movido ou copiad
 seu PGN."""
 
 
-def _associacoes(arquivo: Path) -> dict[str, dict[str, str]]:
-    try:
-        dados = json.loads(ler_texto(arquivo, do_usuario=False))
-    except (OSError, ValueError):
-        return {}
-    return dados if isinstance(dados, dict) else {}
+def _interpretar_associacoes(texto: str) -> dict[str, dict[str, str]]:
+    dados = json.loads(texto)
+    if not isinstance(dados, dict):
+        raise ValueError("o topo não é um objeto")
+    return dados
+
+
+def _associacoes(arquivo: Path) -> Leitura[dict[str, dict[str, str]]]:
+    """As associações, na leitura travada (S-812): o arquivo que não lê abre vazio e não é regravado.
+    São as escolhas da pessoa em todos os livros, e o vazio por cima apagava as dos outros."""
+    return ler(arquivo, _interpretar_associacoes, dict)
 
 
 def pgn_associado(pdf: str | Path, *, arquivo: Path | None = None) -> Path | None:
@@ -503,35 +507,35 @@ def pgn_associado(pdf: str | Path, *, arquivo: Path | None = None) -> Path | Non
     identidade = identidade_de(pdf)
     if identidade is None:
         return None
-    registro = _associacoes(arquivo or ARQUIVO_DAS_ASSOCIACOES).get(identidade)
+    registro = _associacoes(arquivo or ARQUIVO_DAS_ASSOCIACOES).valor.get(identidade)
     caminho = Path(registro["pgn"]) if registro and registro.get("pgn") else None
     return caminho if caminho is not None and caminho.is_file() else None
 
 
 def associar(pdf: str | Path, pgn: str | Path, *, arquivo: Path | None = None) -> bool:
-    """Lembra que este `.pgn` acompanha este PDF. `False` se o PDF não puder ser lido."""
+    """Lembra que este `.pgn` acompanha este PDF. `False` se o PDF não puder ser lido.
+
+    `GravacaoRecusada` quando o arquivo das associações existe e não lê."""
     from .text.caderno import identidade_de
 
     identidade = identidade_de(pdf)
     if identidade is None:
         return False
     destino = arquivo or ARQUIVO_DAS_ASSOCIACOES
-    dados = _associacoes(destino)
-    dados[identidade] = {"pdf": Path(pdf).name, "pgn": str(Path(pgn).resolve())}
+    leitura = _associacoes(destino)
+    registro = {"pdf": Path(pdf).name, "pgn": str(Path(pgn).resolve())}
     destino.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_json(destino, dados)
+    gravar_json(leitura, {**leitura.valor, identidade: registro})
     return True
 
 
 def esquecer(pdf: str | Path, *, arquivo: Path | None = None) -> bool:
-    """Desfaz a associação deste PDF. `False` se não havia nenhuma."""
+    """Desfaz a associação deste PDF. `False` se não havia nenhuma; `GravacaoRecusada` como em `associar`."""
     from .text.caderno import identidade_de
 
     identidade = identidade_de(pdf)
-    destino = arquivo or ARQUIVO_DAS_ASSOCIACOES
-    dados = _associacoes(destino)
-    if identidade is None or identidade not in dados:
+    dados = gravavel(_associacoes(arquivo or ARQUIVO_DAS_ASSOCIACOES))
+    if identidade is None or identidade not in dados.valor:
         return False
-    del dados[identidade]
-    atomic_write_json(destino, dados)
+    gravar_json(dados, {chave: registro for chave, registro in dados.valor.items() if chave != identidade})
     return True

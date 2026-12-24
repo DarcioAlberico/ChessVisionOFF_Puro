@@ -993,15 +993,22 @@ def _read_game_at(fh: Any, offset: int) -> GameRecord | None:
         return None
 
     cabecalho: dict[str, str] = {}
+    fen = ""
     movetext: list[str] = []
     linha = primeira
     while linha:
         if linha.startswith(_ABRE_CABECALHO):
-            if movetext:
-                break  # comecou a proxima partida
             casado = _RE_HEADER.match(decodificar_linha(linha).rstrip())
-            if casado is not None and casado.group(1) in _KEPT_HEADERS:
+            if movetext and casado is not None:
+                break  # comecou a proxima partida
+            if casado is None:
+                if movetext:  # o `[%clk` de um comentario: ver `games_db._scan_positions_chunk`
+                    movetext.append(decodificar_linha(linha.strip()))
+            elif casado.group(1) in _KEPT_HEADERS:
                 cabecalho[casado.group(1)] = casado.group(2)
+            elif casado.group(1) == "FEN":
+                # Fora do `cabecalho`: ver `GameRecord.setup_fen`.
+                fen = casado.group(2)
         else:
             texto = linha.strip()
             if texto:
@@ -1009,7 +1016,7 @@ def _read_game_at(fh: Any, offset: int) -> GameRecord | None:
             elif movetext:
                 break
         linha = fh.readline()
-    return GameRecord(headers=cabecalho, movetext=" ".join(movetext))
+    return GameRecord(headers=cabecalho, movetext=" ".join(movetext), setup_fen=fen)
 
 
 def partida_em(caminho: Path, offset: int) -> GameRecord | None:

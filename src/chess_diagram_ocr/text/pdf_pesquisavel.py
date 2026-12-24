@@ -115,6 +115,9 @@ class Relatorio:
     """Corridas escritas do zero, que não têm onde ser postas."""
 
     diagramas: int = 0
+    nao_couberam: int = 0
+    """Trechos maiores que a caixa deles até no menor corpo: o texto corrigido muito mais longo que o impresso."""
+
     escrito: Path | None = None
     seco: bool = False
     avisos: tuple[str, ...] = field(default_factory=tuple)
@@ -225,7 +228,7 @@ def escrever(
         saida = fitz.open()
         saida.insert_pdf(livro, from_page=pagina_lida.pagina, to_page=pagina_lida.pagina)
         folha = _sem_a_nossa_camada(saida, 0) if _e_documento_nosso(livro) else saida[0]
-        escritos = 0
+        escritos = caracteres = 0
         for trecho in trechos:
             x0, y0, x1, y1 = trecho.bbox
             caixa = fitz.Rect(x0 - FOLGA_DA_CAIXA, y0 - FOLGA_DA_CAIXA, x1 + FOLGA_DA_CAIXA, y1 + FOLGA_DA_CAIXA)
@@ -233,17 +236,19 @@ def escrever(
             if _escrever_no_maior_corpo(folha, caixa, trecho.texto) <= 0:
                 continue
             escritos += 1
+            caracteres += len(trecho.texto)
         saida.set_metadata(_metadado(livro, doc, quando))
         relatorio = Relatorio(
             trechos=escritos,
-            caracteres=relatorio.caracteres,
+            caracteres=caracteres,
             fora_da_fonte=relatorio.fora_da_fonte,
             sem_bloco=relatorio.sem_bloco,
             diagramas=relatorio.diagramas,
+            nao_couberam=len(trechos) - escritos,
             escrito=None if seco else Path(destino),
             seco=seco,
-            avisos=_avisos(relatorio),
         )
+        relatorio = replace(relatorio, avisos=_avisos(relatorio))
         payload = None if seco else saida.tobytes(garbage=1)
         saida.close()
     finally:
@@ -295,6 +300,13 @@ def _metadado(livro: object, doc: DocumentoRico, quando: str) -> Mapping[str, st
     return {chave: valor for chave, valor in original.items() if isinstance(valor, str)}
 
 
+def _aviso_do_que_nao_coube(quantos: int) -> str:
+    return (
+        f"{quantos} trecho(s) não coube(ram) na caixa de onde saíram, nem no menor corpo, e ficaram fora da camada: "
+        "a busca não os acha"
+    )
+
+
 def _avisos(relatorio: Relatorio) -> tuple[str, ...]:
     avisos: list[str] = []
     if relatorio.fora_da_fonte:
@@ -304,6 +316,8 @@ def _avisos(relatorio: Relatorio) -> tuple[str, ...]:
         )
     if relatorio.sem_bloco:
         avisos.append(f"{relatorio.sem_bloco} corrida(s) sem bloco de origem ficaram fora da camada")
+    if relatorio.nao_couberam:
+        avisos.append(_aviso_do_que_nao_coube(relatorio.nao_couberam))
     return tuple(avisos)
 
 
@@ -396,6 +410,9 @@ class RelatorioDaCamada:
 
     diagramas: int = 0
     """Diagramas que o detector achou nas folhas lidas, gravados no anexo `ANEXO_DOS_DIAGRAMAS`."""
+
+    nao_couberam: int = 0
+    """Linhas ou blocos maiores que a caixa deles até no menor corpo. Ficam fora da camada."""
 
     escrito: Path | None = None
     seco: bool = False
@@ -501,6 +518,61 @@ def linhas_da_camada(
         abaixo_do_piso=abaixo,
     )
 
+
+def _escrever_na_folha(folha: object, lida: object, *, piso: float, figurinas: bool, tinha: bool) -> RelatorioDaCamada:
+    """Escreve a camada de uma folha, do caderno ou do motor, e conta o que entrou. `tinha` é se já havia texto nela."""
+    import fitz
+
+    linhas: Sequence[Linha]
+    if isinstance(lida, DocumentoRico):
+        linhas, parcial = _linhas_do_caderno(lida, figurinas=figurinas)
+    else:
+        linhas, parcial = linhas_da_camada(lida, piso=piso, figurinas=figurinas)
+    escritas = caracteres = 0
+    for linha in linhas:
+        x0, y0, x1, y1 = linha.bbox
+        caixa = fitz.Rect(x0 - FOLGA_DA_CAIXA, y0 - FOLGA_DA_CAIXA, x1 + FOLGA_DA_CAIXA, y1 + FOLGA_DA_CAIXA)
+        if _escrever_no_maior_corpo(folha, caixa, linha.texto) <= 0:
+            continue
+        escritas += 1
+        caracteres += len(linha.texto)
+    return RelatorioDaCamada(
+        paginas=1,
+        linhas=escritas,
+        caracteres=caracteres,
+        nao_couberam=len(linhas) - escritas,
+        figurinas=parcial.figurinas,
+        fora_da_fonte=parcial.fora_da_fonte,
+        abaixo_do_piso=parcial.abaixo_do_piso,
+        ja_tinham_camada=1 if tinha else 0,
+        do_caderno=1 if isinstance(lida, DocumentoRico) else 0,
+    )
+
+
+def _avisos_da_camada(total: RelatorioDaCamada, piso: float) -> list[str]:
+    """O que a pessoa precisa saber do que ficou de fora, uma frase por motivo."""
+    avisos: list[str] = []
+    if total.abaixo_do_piso:
+        avisos.append(
+            f"{total.abaixo_do_piso} linha(s) ficaram fora da camada: o motor leu abaixo de "
+            f"{piso:.2f}, e uma busca que acertasse ali seria um acerto falso sem nada na tela "
+            "para desmenti-lo"
+        )
+    if total.fora_da_fonte:
+        avisos.append(
+            f"{total.fora_da_fonte} caractere(s) fora da Latin-1 não entraram: a fonte da camada é "
+            "a base 14, e nenhuma fonte é copiada para cá antes de a licença ser conferida"
+        )
+    if total.ja_tinham_camada:
+        avisos.append(
+            f"{total.ja_tinham_camada} folha(s) já tinham texto: a camada nova SOMA à que estava "
+            "lá, porque tirar a de origem mudaria o pixel. Use --so-sem-camada para pulá-las"
+        )
+    if total.nao_couberam:
+        avisos.append(_aviso_do_que_nao_coube(total.nao_couberam))
+    return avisos
+
+
 def escrever_camada(
     paginas: Sequence[object],
     destino: Path,
@@ -582,31 +654,7 @@ def escrever_camada(
                 total = _somar(total, RelatorioDaCamada(ja_tinham_camada=1))
                 continue
 
-            linhas: Sequence[Linha]
-            if isinstance(lida, DocumentoRico):
-                linhas, parcial = _linhas_do_caderno(lida, figurinas=figurinas)
-            else:
-                linhas, parcial = linhas_da_camada(lida, piso=piso, figurinas=figurinas)
-            escritas = 0
-            for linha in linhas:
-                x0, y0, x1, y1 = linha.bbox
-                caixa = fitz.Rect(x0 - FOLGA_DA_CAIXA, y0 - FOLGA_DA_CAIXA, x1 + FOLGA_DA_CAIXA, y1 + FOLGA_DA_CAIXA)
-                if _escrever_no_maior_corpo(folha, caixa, linha.texto) <= 0:
-                    continue
-                escritas += 1
-            total = _somar(
-                total,
-                RelatorioDaCamada(
-                    paginas=1,
-                    linhas=escritas,
-                    caracteres=parcial.caracteres,
-                    figurinas=parcial.figurinas,
-                    fora_da_fonte=parcial.fora_da_fonte,
-                    abaixo_do_piso=parcial.abaixo_do_piso,
-                    ja_tinham_camada=1 if tinha else 0,
-                    do_caderno=1 if isinstance(lida, DocumentoRico) else 0,
-                ),
-            )
+            total = _somar(total, _escrever_na_folha(folha, lida, piso=piso, figurinas=figurinas, tinha=tinha))
 
         livro.set_metadata(_metadado_da_camada(livro, quando, piso, figurinas, do_caderno=total.do_caderno))
         _anotar_diagramas(livro, diagramas)
@@ -619,22 +667,7 @@ def escrever_camada(
     if payload is not None:
         atomic_write_bytes(Path(destino), payload)
 
-    if total.abaixo_do_piso:
-        avisos.append(
-            f"{total.abaixo_do_piso} linha(s) ficaram fora da camada: o motor leu abaixo de "
-            f"{piso:.2f}, e uma busca que acertasse ali seria um acerto falso sem nada na tela "
-            "para desmenti-lo"
-        )
-    if total.fora_da_fonte:
-        avisos.append(
-            f"{total.fora_da_fonte} caractere(s) fora da Latin-1 não entraram: a fonte da camada é "
-            "a base 14, e nenhuma fonte é copiada para cá antes de a licença ser conferida"
-        )
-    if total.ja_tinham_camada:
-        avisos.append(
-            f"{total.ja_tinham_camada} folha(s) já tinham texto: a camada nova SOMA à que estava "
-            "lá, porque tirar a de origem mudaria o pixel. Use --so-sem-camada para pulá-las"
-        )
+    avisos += _avisos_da_camada(total, piso)
     return _somar(total, RelatorioDaCamada(escrito=None if seco else Path(destino), seco=seco, avisos=tuple(avisos)))
 
 
@@ -668,6 +701,7 @@ def _somar(a: RelatorioDaCamada, b: RelatorioDaCamada) -> RelatorioDaCamada:
         ja_tinham_camada=a.ja_tinham_camada + b.ja_tinham_camada,
         do_caderno=a.do_caderno + b.do_caderno,
         diagramas=a.diagramas + b.diagramas,
+        nao_couberam=a.nao_couberam + b.nao_couberam,
         escrito=b.escrito or a.escrito,
         seco=b.seco or a.seco,
         avisos=b.avisos or a.avisos,

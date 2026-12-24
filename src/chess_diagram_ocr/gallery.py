@@ -36,7 +36,7 @@ from urllib.parse import quote
 
 import chess.pgn
 
-from .arquivo_do_dono import ler_texto
+from .arquivo_do_dono import gravavel, ler, ler_texto
 from .atomic_io import atomic_write_json, atomic_write_text
 from .config import DATA_DIR, DEFAULT_READING_ORDER, PROJECT_ROOT, ReadingOrder
 from .ui.livros import caminho_canonico, mesmo_livro
@@ -55,6 +55,7 @@ __all__ = [
     "gravar_do_livro",
     "human_only",
     "lichess_analysis_url",
+    "livro_do_arquivo",
     "load_annotations",
     "read_human_extract",
     "recusa_do_nome_de_header",
@@ -94,6 +95,18 @@ def _dono_gravado(arquivo: Path) -> str:
     return str(dados.get("source_pdf") or "") if isinstance(dados, dict) else ""
 
 
+def _caminho_do_dono(dono: str) -> str:
+    """O dono gravado, contra a raiz do projeto quando é relativo. Ver `conferir_dono`."""
+    return dono if os.path.isabs(dono) else str(PROJECT_ROOT / dono)
+
+
+def livro_do_arquivo(arquivo: Path) -> Path | None:
+    """O livro dono deste JSON da galeria, se ele o diz e o livro ainda está lá."""
+    dono = _dono_gravado(arquivo)
+    livro = Path(_caminho_do_dono(dono)) if dono else None
+    return livro if livro is not None and livro.is_file() else None
+
+
 def conferir_dono(arquivo: Path, dono: str, livro: Path) -> None:
     r"""Levanta `GaleriaDeOutroLivro` quando `arquivo`, gravado para `dono`, é de outro livro.
 
@@ -107,8 +120,7 @@ def conferir_dono(arquivo: Path, dono: str, livro: Path) -> None:
     """
     if not dono:
         return
-    if not os.path.isabs(dono):
-        dono = str(PROJECT_ROOT / dono)
+    dono = _caminho_do_dono(dono)
     if mesmo_livro(dono, livro) or not os.path.exists(dono):
         return
     raise GaleriaDeOutroLivro(Path(arquivo), caminho_canonico(dono), Path(livro))
@@ -484,6 +496,13 @@ def annotations_path_for(pdf_path: Path, *, directory: Path = DEFAULT_GALLERY_DI
     return Path(directory) / f"{Path(pdf_path).stem}.json"
 
 
+def _objeto_do_json(texto: str) -> dict[str, object]:
+    dados = json.loads(texto)
+    if not isinstance(dados, dict):
+        raise ValueError("o topo não é um objeto")
+    return dados
+
+
 def load_annotations(
     pdf_path: Path,
     *,
@@ -493,7 +512,8 @@ def load_annotations(
     """Lê as anotações do livro. Arquivo ausente ou corrompido devolve conjunto vazio.
 
     Falhar para o lado do vazio é seguro aqui pelo mesmo motivo do `settings.py`: o vazio é
-    "exporte como o pipeline decidiu", que é o comportamento anterior a este módulo.
+    "exporte como o pipeline decidiu", que é o comportamento anterior a este módulo. Quem impede que
+    esse vazio volte ao disco é `save_annotations`.
 
     O arquivo de **outro livro** de mesmo nome não é vazio nem é deste: levanta
     `GaleriaDeOutroLivro` (S-878).
@@ -531,8 +551,14 @@ def save_annotations(
     *,
     directory: Path = DEFAULT_GALLERY_DIR,
 ) -> Path:
-    """Grava de forma atômica (S-25) e devolve o caminho escrito. Ver `gravar_do_livro` (S-878)."""
-    return gravar_do_livro(annotations_path_for(pdf_path, directory=directory), pdf_path, annotations.to_dict())
+    """Grava de forma atômica (S-25) e devolve o caminho escrito. Ver `gravar_do_livro` (S-878).
+
+    `GravacaoRecusada` quando o arquivo que está lá não lê (S-812): `load_annotations` o abre vazio,
+    e gravar esse vazio apagaria o que a pessoa declarou no livro. O índice, que se refaz, não tem a trava.
+    """
+    caminho = annotations_path_for(pdf_path, directory=directory)
+    gravavel(ler(caminho, _objeto_do_json, dict))
+    return gravar_do_livro(caminho, pdf_path, annotations.to_dict())
 
 
 # ------------------------------------------------------- o extrato humano (S-115)

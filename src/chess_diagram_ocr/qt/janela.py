@@ -535,13 +535,12 @@ class JanelaPrincipal(QMainWindow):
         nada quando invocado pela paleta seria o mesmo defeito que a conta do catálogo veio
         fechar: dono chamável, efeito nenhum.
         """
-        recentes = self._livros_recentes()
-        if not recentes:
+        anterior = next((c for c in self._estado.recentes() if not livros.mesmo_livro(c, self._pdf)), None)
+        if anterior is None:
             self._dizer("Nenhum livro recente: abra um PDF pela primeira vez.")
             return
-        nome, abrir = recentes[0]
-        abrir()
-        self._dizer(f"Aberto o mais recente: {nome}.")
+        self.abrir_pdf(Path(anterior))
+        self._dizer(f"Aberto o mais recente: {Path(anterior).name}.")
 
     def showEvent(self, a0: Any) -> None:  # noqa: N802 - assinatura do Qt
         """Põe o divisor onde ele estava, **na primeira vez que a janela aparece** (S-156).
@@ -1063,6 +1062,7 @@ class JanelaPrincipal(QMainWindow):
             self._estado.remember_page(self._pdf, pagina)
             self._gravar_em_breve()
         self.painel.restaurar_pagina(pagina)
+        self._itens = self.painel.lidos_da_pagina(pagina)  # senão o clique numa caixa lia a página de novo
         guardadas = self._caixas_por_pagina.get(self._chave_do_documento(), pagina, self._parametros())
         self._publicar_caixas(guardadas)
         # A galeria acompanha a página, e ela mesma ignora o aviso quando foi ela quem pediu a
@@ -1250,8 +1250,8 @@ class JanelaPrincipal(QMainWindow):
         if not lista:
             self._dizer("Nenhum diagrama encontrado na área selecionada.")
             return
-        self.painel.carregar_avulsos(lista)
-        self._focar_aba(self.painel)
+        if self.painel.carregar_avulsos(lista):
+            self._focar_aba(self.painel)
 
     def _rodar(
         self,
@@ -1368,7 +1368,12 @@ class JanelaPrincipal(QMainWindow):
             ancora, self._ancora_da_tela(), lidos=len(itens), selecionar=selecionar,
             estudar_ao_ler=self._estudar_ao_ler, cancelada=cancelada,
         )
-        if (pagina := resposta.pagina) is not None:
+        pagina = resposta.pagina
+        if pagina is not None and not self.painel.pode_trocar((self._chave_do_documento(), pagina)):
+            self._estudar_ao_ler = None
+            self._dizer("A leitura foi descartada: o Resultado ficou com a sua correção.")
+            return
+        if pagina is not None:
             self._itens, self._estudar_ao_ler = list(itens), None  # o duplo clique pendente é atendido ou morre
             self.texto.definir_leitura_dos_diagramas(pagina, self._itens)  # a FEN e as marcas de cada diagrama vão à aba Texto
             # **O ponto único de troca de vínculo** (S-49), dentro do painel: o vínculo é `PAGE` e a
@@ -1429,8 +1434,8 @@ class JanelaPrincipal(QMainWindow):
         """
         acao = decide_box_click(recognized_count=len(self._itens), index=indice)
         if acao is BoxClick.SELECT:
-            self.painel.lista.setCurrentRow(indice)
-            self._focar_aba(self.painel)
+            if self.painel.selecionar_da_pagina(self.pdf.page_index, self._itens, indice):
+                self._focar_aba(self.painel)
             return
         # Adiada, e não imediata: ver `_leitura_adiada`. Um duplo clique a cancela.
         self._caixa_a_ler = indice
@@ -1454,8 +1459,8 @@ class JanelaPrincipal(QMainWindow):
         self._leitura_adiada.stop()
         self._caixa_a_ler = None
         if decide_box_click(recognized_count=len(self._itens), index=indice) is BoxClick.SELECT:
-            self.painel.lista.setCurrentRow(indice)
-            self._levar_ao_estudo()
+            if self.painel.selecionar_da_pagina(self.pdf.page_index, self._itens, indice):
+                self._levar_ao_estudo()
             return
         self._estudar_ao_ler = (self.pdf.page_index, indice)
         if self._tarefa is None:
@@ -1510,7 +1515,10 @@ class JanelaPrincipal(QMainWindow):
         O carimbo não entra no cache (S-71): se entrasse, salvar não pintaria o diagrama
         recém-salvo -- ele só mudaria de cor na próxima visita à página.
         """
-        self._salvos.setdefault(self.pdf.page_index, set()).add(indice)
+        # Da página **do editor**: o recorte de área e o item da fila não têm uma, e pintavam de verde o
+        # primeiro diagrama da página exibida -- que o «Salvar todos» então pulava.
+        if (chave := self.painel.modelo.page_key) is not None and chave[0] == self._chave_do_documento():
+            self._salvos.setdefault(chave[1], set()).add(indice)
         self._publicar_caixas(
             self._caixas_por_pagina.get(self._chave_do_documento(), self.pdf.page_index, self._parametros())
         )

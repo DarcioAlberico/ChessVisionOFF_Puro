@@ -21,7 +21,7 @@ from chess_diagram_ocr import livro_com_pgn as lp
 
 if TEM_PYQT:
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QWidget
+    from PyQt6.QtWidgets import QFileDialog, QWidget
 
     from chess_diagram_ocr.qt.livro_com_pgn import LivroComPgn
 
@@ -65,7 +65,7 @@ def _pdf(caminho: Path) -> Path:
 class _Painel:
     def __init__(self) -> None:
         self.adotados: list[tuple[int, str, str, str]] = []
-        self.modelo = SimpleNamespace(items=[], clamped_index=lambda: 0)
+        self.modelo = SimpleNamespace(items=[], clamped_index=lambda: 0, page_key=("livro.pdf", 0))
 
     def adotar_do_livro(self, indice: int, item: object, placement: str, lado: str, nota: str) -> bool:
         self.adotados.append((indice, placement, lado, nota))
@@ -137,6 +137,18 @@ class LivroComPgnTests(unittest.TestCase):
         self.assertEqual(self.pgn.resolve(), lp.pgn_associado(copia))
         self.assertTrue(lp.esquecer(copia))
         self.assertIsNone(lp.pgn_associado(self.pdf))
+
+    def test_o_arquivo_das_associacoes_que_nao_le_fica_como_esta(self) -> None:
+        """Ele era lido como vazio, e associar um livro apagava os `.pgn` de todos os outros."""
+        estragado = b'{"abc": {"pdf": "outro.pdf", "pgn": "outro.pgn"},}'
+        lp.ARQUIVO_DAS_ASSOCIACOES.write_bytes(estragado)
+        with mock.patch.object(QFileDialog, "getOpenFileName", return_value=(str(self.pgn), "")):
+            self.livro.carregar()
+        self.livro.esquecer()
+        self.assertEqual(estragado, lp.ARQUIVO_DAS_ASSOCIACOES.read_bytes())
+        self.assertEqual(2, len(self.ditos))
+        for dito in self.ditos:
+            self.assertIn("livros_com_pgn.json não pôde ser lido", dito)
 
     def test_a_pagina_lida_adota_a_posicao_e_o_lado_do_livro(self) -> None:
         self._com_pgn()
@@ -238,6 +250,22 @@ class LivroComPgnTests(unittest.TestCase):
         assert no is not None
         self.assertEqual(DEPOIS_DE_C5, no.board().board_fen())
         self.assertEqual("dxc5", jogo.end().san(), "a partida vai inteira, e não só até o diagrama")
+
+
+    def test_estudar_usa_a_pagina_do_editor_e_nao_a_ultima_lida(self) -> None:
+        """Ler a 1, ler a 2 e voltar à 1 abria a partida no diagrama da 2."""
+        self._com_pgn()
+        self.livro.aplicar(0, [_item(DEPOIS_DE_C5)])
+        self.livro.aplicar(1, [_item(DEPOIS_DE_DXC5)])
+        self.painel.modelo.items = [object()]
+        self.painel.modelo.page_key = (str(self.pdf), 0)
+        self.livro.estudar_na_arvore()
+        jogo, _caminho = self.estudo.abrir_no_livro.call_args.args
+        self.assertEqual("1", jogo.headers["Page"])
+        self.painel.modelo.page_key = None
+        self.estudo.abrir_no_livro.reset_mock()
+        self.livro.estudar_na_arvore()
+        self.estudo.abrir_no_livro.assert_not_called()
 
 
 @unittest.skipUnless(TEM_PYQT, MOTIVO)

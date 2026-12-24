@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -155,76 +156,106 @@ def sha_da_folha(documento: Any, indice: int) -> str:
 
 def problemas(manifesto: ScanOuro) -> list[str]:
     """O que faz o manifesto não valer: é a saída do item, travada por teste."""
-    erros: list[str] = []
+    return [
+        *_problemas_das_datas(manifesto),
+        *_problemas_dos_livros(manifesto.livros),
+        *_problemas_das_folhas(manifesto),
+        *_problemas_do_tamanho(manifesto),
+        *_problemas_dos_splits(manifesto.livros),
+        *_problemas_das_cotas(manifesto.folhas),
+    ]
+
+
+def _problemas_das_datas(manifesto: ScanOuro) -> Iterator[str]:
     if manifesto.versao != VERSAO:
-        erros.append(f"versão {manifesto.versao}, esperada {VERSAO}")
+        yield f"versão {manifesto.versao}, esperada {VERSAO}"
     if not _DATA.match(manifesto.congelado_em):
-        erros.append(f"data de congelamento inválida: {manifesto.congelado_em!r}")
+        yield f"data de congelamento inválida: {manifesto.congelado_em!r}"
     if manifesto.primeira_leitura_do_teste and manifesto.primeira_leitura_do_teste < manifesto.congelado_em:
-        erros.append(f"o teste foi lido em {manifesto.primeira_leitura_do_teste}, antes de congelar em {manifesto.congelado_em}")
-    livros: dict[str, LivroDoScanOuro] = {}
-    for livro in manifesto.livros:
+        yield f"o teste foi lido em {manifesto.primeira_leitura_do_teste}, antes de congelar em {manifesto.congelado_em}"
+
+
+def _problemas_dos_livros(livros: Sequence[LivroDoScanOuro]) -> Iterator[str]:
+    vistos: set[str] = set()
+    for livro in livros:
         if not livro.identidade:
-            erros.append("livro sem identidade")
-        if livro.identidade in livros:
-            erros.append(f"livro {livro.identidade} repetido: um livro está em um split só")
+            yield "livro sem identidade"
+        if livro.identidade in vistos:
+            yield f"livro {livro.identidade} repetido: um livro está em um split só"
+        vistos.add(livro.identidade)
         if livro.split not in SPLITS:
-            erros.append(f"livro {livro.identidade} no split {livro.split!r}")
+            yield f"livro {livro.identidade} no split {livro.split!r}"
         if livro.lingua not in LINGUAS:
-            erros.append(f"livro {livro.identidade} em {livro.lingua!r}")
+            yield f"livro {livro.identidade} em {livro.lingua!r}"
         if livro.producao not in ESTRATOS:
-            erros.append(f"livro {livro.identidade} com produção {livro.producao!r}")
+            yield f"livro {livro.identidade} com produção {livro.producao!r}"
         if livro.visto and livro.split == TESTE:
-            erros.append(f"o livro {livro.identidade} já foi visto, e está no teste")
-        livros[livro.identidade] = livro
+            yield f"o livro {livro.identidade} já foi visto, e está no teste"
     grupos: dict[str, set[str]] = {}
-    for livro in manifesto.livros:
+    for livro in livros:
         if livro.grupo:
             grupos.setdefault(livro.grupo, set()).add(livro.split)
-    erros.extend(f"o grupo {grupo} está nos dois splits" for grupo, splits in sorted(grupos.items()) if len(splits) > 1)
+    yield from (f"o grupo {grupo} está nos dois splits" for grupo, splits in sorted(grupos.items()) if len(splits) > 1)
+
+
+def _problemas_das_folhas(manifesto: ScanOuro) -> Iterator[str]:
+    livros = {livro.identidade: livro for livro in manifesto.livros}
     vistas: set[tuple[str, int]] = set()
     for f in manifesto.folhas:
         dono = livros.get(f.identidade)
         if dono is None:
-            erros.append(f"folha {f.folha} de um livro que o manifesto não lista: {f.identidade!r}")
+            yield f"folha {f.folha} de um livro que o manifesto não lista: {f.identidade!r}"
             continue
         if f.folha < 1:
-            erros.append(f"folha {f.folha} de {f.identidade}: a folha é em base 1")
+            yield f"folha {f.folha} de {f.identidade}: a folha é em base 1"
         if (f.identidade, f.folha) in vistas:
-            erros.append(f"folha {f.folha} de {f.identidade} repetida")
+            yield f"folha {f.folha} de {f.identidade} repetida"
         vistas.add((f.identidade, f.folha))
         if (f.split, f.lingua, f.producao) != (dono.split, dono.lingua, dono.producao):
-            erros.append(f"folha {f.folha} de {f.identidade} difere do livro em split, língua ou produção")
+            yield f"folha {f.folha} de {f.identidade} difere do livro em split, língua ou produção"
         if f.conteudo not in CONTEUDOS:
-            erros.append(f"folha {f.folha} de {f.identidade} com conteúdo {f.conteudo!r}")
+            yield f"folha {f.folha} de {f.identidade} com conteúdo {f.conteudo!r}"
         if not _SHA.match(f.sha_folha):
-            erros.append(f"folha {f.folha} de {f.identidade} sem o sha da folha")
-    erros.extend(f"livro {i} sem folha" for i in sorted(set(livros) - {f.identidade for f in manifesto.folhas}))
-    n = len(manifesto.folhas)
-    if n < FOLHAS_MINIMAS:
-        erros.append(f"{n} folhas, e o mínimo é {FOLHAS_MINIMAS}")
-    if len(livros) < LIVROS_MINIMOS:
-        erros.append(f"{len(livros)} livros, e o mínimo é {LIVROS_MINIMOS}")
-    linguas = {livro.lingua for livro in manifesto.livros}
-    if len(linguas) < LINGUAS_MINIMAS:
-        erros.append(f"{len(linguas)} línguas, e o mínimo é {LINGUAS_MINIMAS}")
+            yield f"folha {f.folha} de {f.identidade} sem o sha da folha"
+    yield from (f"livro {i} sem folha" for i in sorted(set(livros) - {f.identidade for f in manifesto.folhas}))
+
+
+def _problemas_do_tamanho(manifesto: ScanOuro) -> Iterator[str]:
+    folhas, livros = len(manifesto.folhas), len({livro.identidade for livro in manifesto.livros})
+    linguas = len({livro.lingua for livro in manifesto.livros})
+    if folhas < FOLHAS_MINIMAS:
+        yield f"{folhas} folhas, e o mínimo é {FOLHAS_MINIMAS}"
+    if livros < LIVROS_MINIMOS:
+        yield f"{livros} livros, e o mínimo é {LIVROS_MINIMOS}"
+    if linguas < LINGUAS_MINIMAS:
+        yield f"{linguas} línguas, e o mínimo é {LINGUAS_MINIMAS}"
+
+
+def _problemas_dos_splits(livros: Sequence[LivroDoScanOuro]) -> Iterator[str]:
+    if not livros:
+        return
     for split in SPLITS:
-        producoes = {livro.producao for livro in manifesto.livros if livro.split == split}
-        if livros and producoes != set(ESTRATOS):
-            erros.append(f"faltam produções no {split}: {sorted(set(ESTRATOS) - producoes)}")
-    if livros and abs(sum(livro.split == DEV for livro in manifesto.livros) - sum(livro.split == TESTE for livro in manifesto.livros)) > 1:
-        erros.append("os splits não têm metade dos livros cada um")
-    if livros and not any(livro.seculo_xix for livro in manifesto.livros):
-        erros.append("nenhum livro de tipografia do século XIX")
-    if n and sum(f.producao == ATE_150 for f in manifesto.folhas) < FRACAO_ATE_150 * n:
-        erros.append("menos de um terço das folhas em scan de até 150 dpi")
+        producoes = {livro.producao for livro in livros if livro.split == split}
+        if producoes != set(ESTRATOS):
+            yield f"faltam produções no {split}: {sorted(set(ESTRATOS) - producoes)}"
+    if abs(sum(livro.split == DEV for livro in livros) - sum(livro.split == TESTE for livro in livros)) > 1:
+        yield "os splits não têm metade dos livros cada um"
+    if not any(livro.seculo_xix for livro in livros):
+        yield "nenhum livro de tipografia do século XIX"
+
+
+def _problemas_das_cotas(folhas: Sequence[FolhaDoScanOuro]) -> Iterator[str]:
+    n = len(folhas)
+    if not n:
+        return
+    if sum(f.producao == ATE_150 for f in folhas) < FRACAO_ATE_150 * n:
+        yield "menos de um terço das folhas em scan de até 150 dpi"
     # `a_conferir` não conta: a conta vale no pior caso.
-    if n and sum(f.conteudo == MISTO for f in manifesto.folhas) < FRACAO_NO_MISTO * n:
-        erros.append("menos de metade das folhas no misto")
-    duplas = [f for f in manifesto.folhas if f.dupla]
-    if n and (len(duplas) < DUPLAS_MINIMAS or len(duplas) < FRACAO_DUPLA * n):
-        erros.append(f"{len(duplas)} folhas com dupla digitação: o mínimo é {DUPLAS_MINIMAS} e {FRACAO_DUPLA:.0%}")
-    return erros
+    if sum(f.conteudo == MISTO for f in folhas) < FRACAO_NO_MISTO * n:
+        yield "menos de metade das folhas no misto"
+    duplas = sum(f.dupla for f in folhas)
+    if duplas < DUPLAS_MINIMAS or duplas < FRACAO_DUPLA * n:
+        yield f"{duplas} folhas com dupla digitação: o mínimo é {DUPLAS_MINIMAS} e {FRACAO_DUPLA:.0%}"
 
 
 __all__ = [

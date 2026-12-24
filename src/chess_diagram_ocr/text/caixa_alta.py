@@ -86,7 +86,7 @@ desenho, e quem os separa é a descida do `p`, que o `P` não tem.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
 
@@ -368,39 +368,46 @@ def coerente(
         # Antes de olhar ligadura: `Qxf7` chega com `f7` numa caixa só.
         _lance_em_minuscula(saida, inicio, fim, por)
         trecho = [c for c, _ in saida[inicio:fim]]
-        if any(len(c) != 1 for c in trecho):
+        if any(len(c) != 1 for c in trecho) or any(c.isdigit() or ord(c) >= 0x2654 for c in trecho):
             continue
-        tem_lance = any(c.isdigit() or ord(c) >= 0x2654 for c in trecho)
-        for k in range(inicio + 1, fim):
-            # A ambígua depois de minúscula, em palavra sem dígito: `IvanchUk`, `teU`.
-            if saida[k][0] in AMBIGUAS.upper() and saida[k - 1][0].islower() and not tem_lance:
-                depois = trecho[k + 1 - inicio : k + 1 - inicio + MINUSCULAS_QUE_ABSOLVEM]
-                absolvida = (
-                    trecho[0].isupper()
-                    and len(depois) == MINUSCULAS_QUE_ABSOLVEM
-                    and all(c.islower() for c in depois)
-                    and not _minuscula_existe(trecho, lexico)
-                )
-                if not absolvida and not "".join(trecho[: k - inicio]).lstrip("'\"(").startswith(PREFIXOS_DE_NOME):
-                    por(k, saida[k][0].lower())
+        for k in range(1, len(trecho)):
+            # A ambígua depois de minúscula, em palavra sem dígito: `IvanchUk`, `teU`. A anterior se olha como ficou.
+            if trecho[k] in AMBIGUAS.upper() and saida[inicio + k - 1][0].islower() and not _absolvida(trecho, k, lexico):
+                por(inicio + k, trecho[k].lower())
         trecho = [c for c, _ in saida[inicio:fim]]
-        if tem_lance:
-            continue
-        letras = [c for c in trecho if c.isalpha()]
-        proprias = [c for c in letras if c.casefold() not in sobem and c != "I"]
-        if len(letras) < 3 or any(c.islower() for c in proprias):
-            continue
-        if sum(c.isupper() for c in proprias) < MIN_MAIUSCULAS_DA_PALAVRA:
-            continue
-        ultima_letra = max(k for k in range(inicio, fim) if saida[k][0].isalpha())
-        for k in range(inicio, fim):
-            char = saida[k][0]
-            if char not in sobem or (char == "x" and len(letras) < 4):
-                continue
-            if char == "s" and k == ultima_letra and len(letras) < MIN_LETRAS_DO_S_FINAL:
-                continue
-            por(k, sobem[char])
+        for k in _minusculas_da_caixa_alta(trecho, sobem):
+            por(inicio + k, sobem[trecho[k]])
     return saida
+
+
+def _absolvida(trecho: Sequence[str], k: int, lexico: frozenset[str]) -> bool:
+    """A maiúscula do meio é do nome: `ChessCafe`, `BeverWijk`, ou o que vem depois de `PREFIXOS_DE_NOME`."""
+    if "".join(trecho[:k]).lstrip("'\"(").startswith(PREFIXOS_DE_NOME):
+        return True
+    depois = trecho[k + 1 : k + 1 + MINUSCULAS_QUE_ABSOLVEM]
+    return (
+        trecho[0].isupper()
+        and len(depois) == MINUSCULAS_QUE_ABSOLVEM
+        and all(c.islower() for c in depois)
+        and not _minuscula_existe(trecho, lexico)
+    )
+
+
+def _minusculas_da_caixa_alta(trecho: Sequence[str], sobem: Mapping[str, str]) -> list[int]:
+    """As letras que sobem porque a palavra é toda em maiúscula: `DEFEsA`, `uNusuAL`. Vazio quando ela não é."""
+    letras = [k for k, c in enumerate(trecho) if c.isalpha()]
+    proprias = [trecho[k] for k in letras if trecho[k].casefold() not in sobem and trecho[k] != "I"]
+    if len(letras) < 3 or any(c.islower() for c in proprias):
+        return []
+    if sum(c.isupper() for c in proprias) < MIN_MAIUSCULAS_DA_PALAVRA:
+        return []
+
+    def fica(k: int) -> bool:
+        if trecho[k] == "x":
+            return len(letras) < 4
+        return trecho[k] == "s" and k == letras[-1] and len(letras) < MIN_LETRAS_DO_S_FINAL
+
+    return [k for k in letras if trecho[k] in sobem and not fica(k)]
 
 
 def _minuscula_existe(trecho: Sequence[str], lexico: frozenset[str]) -> bool:

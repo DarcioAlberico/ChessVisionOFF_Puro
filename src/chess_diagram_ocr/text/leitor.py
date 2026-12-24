@@ -162,7 +162,7 @@ from __future__ import annotations
 import logging
 import math
 import re as _re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
@@ -223,11 +223,14 @@ from .pagina import (
     BlocoDeDiagrama,
     BlocoDeTexto,
     Coluna,
+    Diagrama,
+    Elemento,
     LinhaLida,
     PaginaLida,
     Procedencia,
     menos_confiavel,
     remapear_com_valor,
+    sequencia_de_leitura,
     trechos_de_confianca,
     trechos_de_procedencia,
 )
@@ -1048,8 +1051,6 @@ def montar(
     `calha_de_linhas` -- e com os `quadros` da camada (`quadros.quadros_da_camada`, em pixels),
     que só esse caminho usa (S-583).
     """
-    from .pagina import Diagrama, sequencia_de_leitura
-
     if not cruas and not diagramas:
         return ()
 
@@ -1105,63 +1106,7 @@ def montar(
         todas.append(linha)
     metricas = _paragrafos.metricas_por_coluna(todas) if todas else {}
 
-    # Uma tira por **(região, coluna)**, preservando a ordem de leitura dentro dela. O diagrama
-    # fecha a tira corrente: é o que o põe **entre** os parágrafos, e não no fim da coluna (S-193).
-    #
-    # **A tira é (região, coluna) e não coluna** (S-507). Numa folha com bloco de largura inteira
-    # em cima, a coluna da esquerda e o bloco cairiam na mesma tira, e o parágrafo de abertura
-    # sairia colado no primeiro parágrafo da coluna. A ordem entre tiras é a ordem da chave, que é
-    # a ordem de leitura: região de cima primeiro, e coluna da esquerda dentro dela.
-    tiras: dict[tuple[int, int], list[list[_Cru] | Diagrama]] = {}
-    corrente: dict[tuple[int, int], list[_Cru]] = {}
-
-    def tira_de(caixa: _boxes.Caixa) -> tuple[int, int]:
-        """A tira de uma caixa: a que a linha já trouxe, ou a geometria para o diagrama."""
-        conhecida = de_tira.get(id(caixa))
-        return conhecida if conhecida is not None else _tira_da_caixa(caixa, regioes)
-
-    def fechar(chave: tuple[int, int]) -> None:
-        acumulado = corrente.pop(chave, None)
-        if acumulado:
-            tiras.setdefault(chave, []).append(acumulado)
-
-    for elemento in ordem:
-        if isinstance(elemento, Diagrama):
-            # **O diagrama que atravessa a calha quebra as duas colunas (S-354).** `tira_de`
-            # decide pelo **centro**, e o centro de um diagrama largo cai dentro da calha: a
-            # coluna saía por desempate de proximidade -- esquerda ou direita conforme um pixel --,
-            # e a tira da outra continuava aberta, juntando num parágrafo só o que está acima e o
-            # que está abaixo dele. `sequencia_de_leitura` já trata o transversal desde a S-193; o
-            # que se perdia era aqui, na remontagem por coluna.
-            #
-            # A coluna dele passa a ser a **primeira que ele cobre** *dentro da região dele*, que é
-            # determinística e é a que a leitura alcança antes.
-            i_regiao = _regioes.atribuir_regiao(elemento.caixa, regioes)
-            daqui = regioes[i_regiao].colunas if regioes else ()
-            atravessando = len(daqui) > 1 and _colunas.atravessa(elemento.caixa, daqui)
-            if atravessando:
-                for aberta in list(corrente):
-                    fechar(aberta)
-                chave = (
-                    i_regiao,
-                    next(
-                        (i for i, (x1, x2) in enumerate(daqui)
-                         if elemento.caixa.x1 <= x2 and elemento.caixa.x2 >= x1),
-                        tira_de(elemento.caixa)[1],
-                    ),
-                )
-            else:
-                chave = tira_de(elemento.caixa)
-                fechar(chave)
-            tiras.setdefault(chave, []).append(elemento)
-            continue
-        cru = por_id.get(id(elemento))
-        if cru is None:
-            continue
-        corrente.setdefault(tira_de(elemento), []).append(cru)
-    for chave in list(corrente):
-        fechar(chave)
-
+    tiras = _em_tiras(ordem, por_id, de_tira, regioes)
     saida: list[Coluna] = []
     for indice, chave in enumerate(sorted(tiras)):
         blocos: list[BlocoDeTexto | BlocoDeDiagrama] = []
@@ -1186,6 +1131,63 @@ def montar(
                 )
             )
     return _atar_legendas(tuple(saida))
+
+
+def _em_tiras(
+    ordem: Sequence[Elemento],
+    por_id: Mapping[int, _Cru],
+    de_tira: Mapping[int, tuple[int, int]],
+    regioes: Sequence[_regioes.Regiao],
+) -> dict[tuple[int, int], list[list[_Cru] | Diagrama]]:
+    """Uma tira por **(região, coluna)**, preservando a ordem de leitura dentro dela. O diagrama fecha a tira corrente: é o
+    que o põe **entre** os parágrafos, e não no fim da coluna (S-193).
+
+    **A tira é (região, coluna) e não coluna** (S-507). Numa folha com bloco de largura inteira em cima, a coluna da
+    esquerda e o bloco cairiam na mesma tira, e o parágrafo de abertura sairia colado no primeiro parágrafo da coluna. A
+    ordem entre tiras é a ordem da chave, que é a ordem de leitura: região de cima primeiro, e coluna da esquerda dentro
+    dela.
+    """
+    tiras: dict[tuple[int, int], list[list[_Cru] | Diagrama]] = {}
+    corrente: dict[tuple[int, int], list[_Cru]] = {}
+
+    def fechar(chave: tuple[int, int]) -> None:
+        acumulado = corrente.pop(chave, None)
+        if acumulado:
+            tiras.setdefault(chave, []).append(acumulado)
+
+    for elemento in ordem:
+        if isinstance(elemento, Diagrama):
+            chave, atravessa = _tira_do_diagrama(elemento.caixa, regioes)
+            for aberta in list(corrente) if atravessa else [chave]:
+                fechar(aberta)
+            tiras.setdefault(chave, []).append(elemento)
+            continue
+        cru = por_id.get(id(elemento))
+        if cru is not None:
+            # A linha traz a própria tira: quem a leu já sabe em que coluna ela está.
+            corrente.setdefault(de_tira[id(elemento)], []).append(cru)
+    for chave in list(corrente):
+        fechar(chave)
+    return tiras
+
+
+def _tira_do_diagrama(caixa: _boxes.Caixa, regioes: Sequence[_regioes.Regiao]) -> tuple[tuple[int, int], bool]:
+    """A tira do diagrama, e se ele **atravessa a calha** e por isso quebra as duas colunas (S-354).
+
+    `_tira_da_caixa` decide pelo **centro**, e o centro de um diagrama largo cai dentro da calha: a coluna saía por
+    desempate de proximidade -- esquerda ou direita conforme um pixel --, e a tira da outra continuava aberta, juntando num
+    parágrafo só o que está acima e o que está abaixo dele. `sequencia_de_leitura` já trata o transversal desde a S-193; o
+    que se perdia era aqui, na remontagem por coluna.
+
+    A coluna dele é a **primeira que ele cobre** *dentro da região dele*, que é determinística e é a que a leitura alcança
+    antes.
+    """
+    indice, coluna = _tira_da_caixa(caixa, regioes)
+    colunas = regioes[indice].colunas if regioes else ()
+    if len(colunas) < 2 or not _colunas.atravessa(caixa, colunas):
+        return (indice, coluna), False
+    cobertas = (i for i, (x1, x2) in enumerate(colunas) if caixa.x1 <= x2 and caixa.x2 >= x1)
+    return (indice, next(cobertas, coluna)), True
 
 
 def _regiao_unica(
@@ -1905,6 +1907,67 @@ def _e_lixo_da_reserva(tokens: Sequence[_fusao.Token], existe: Callable[[str], b
     return min((t.confianca for t in tokens if t.confianca is not None), default=0.0) < CONFIANCA_DE_LIXO
 
 
+def _na_mesma_linha(do_glifo: _boxes.Caixa, do_leitor: _boxes.Caixa) -> bool:
+    return (
+        do_glifo.altura <= 2 * do_leitor.altura
+        and min(do_glifo.y2, do_leitor.y2) - max(do_glifo.y1, do_leitor.y1) > 0.5 * do_leitor.altura
+        and min(do_glifo.x2, do_leitor.x2) > max(do_glifo.x1, do_leitor.x1)
+    )
+
+
+def _pedacos_da_reserva(palavras: Sequence[_tesseract.Palavra]) -> tuple[list[list[_tesseract.Palavra]], list[_boxes.Caixa]]:
+    """As palavras da folha por linha, partidas no vão das colunas, e a caixa de cada pedaço."""
+    grupos: dict[tuple[int, int, int], list[_tesseract.Palavra]] = {}
+    for palavra in palavras:
+        grupos.setdefault((palavra.bloco, palavra.paragrafo, palavra.linha), []).append(palavra)
+    pedacos = [pedaco for g in grupos.values() for pedaco in _partida_no_vao(g)]
+    caixas = [
+        _boxes.Caixa(
+            min(p.caixa[0] for p in grupo),
+            min(p.caixa[1] for p in grupo),
+            max(p.caixa[2] for p in grupo),
+            max(p.caixa[3] for p in grupo),
+        )
+        for grupo in pedacos
+    ]
+    return (pedacos, caixas)
+
+
+def _tokens_da_reserva(
+    pedacos: Sequence[Sequence[_tesseract.Palavra]],
+    caixas: Sequence[_boxes.Caixa],
+    cruas_do_glifo: Sequence[_Cru],
+    existe: Callable[[str], bool],
+) -> list[list[_fusao.Token]]:
+    """Cada pedaço fundido com a linha do glifo que é só dele; sem par, os tokens do leitor de linha."""
+    pares = [next((i for i, c in enumerate(cruas_do_glifo) if _na_mesma_linha(c.caixa, caixa)), None) for caixa in caixas]
+    tokens: list[list[_fusao.Token]] = []
+    for grupo, i_par in zip(pedacos, pares, strict=True):
+        confiancas = _tesseract.confiancas_por_token(grupo)
+        texto = " ".join(p.texto for p in grupo)
+        # A linha do glifo que cobre dois pedaços não é par de nenhum: fundida com cada um, ela sairia inteira duas vezes.
+        par = cruas_do_glifo[i_par] if i_par is not None and pares.count(i_par) == 1 else None
+        if par is not None:
+            tokens.append(_fusao.fundir(par.texto, texto, existe=existe, confiancas_do_leitor=confiancas))
+        else:
+            tokens.append(
+                [_fusao.Token(t, "outro", t, c) for t, c in zip(texto.split(), confiancas, strict=True)]
+            )
+    return tokens
+
+
+def _crua_da_reserva(caixa: _boxes.Caixa, linha: Sequence[_fusao.Token], marcados: frozenset[int]) -> _Cru:
+    return _Cru(
+        texto=_fusao.texto_fundido(linha),
+        caixa=caixa,
+        confianca=min((t.confianca for t in linha if t.confianca is not None), default=0.0),
+        procedencia=menos_confiavel(["glifo" if t.origem == "glifo" else LEITOR_DE_LINHA for t in linha]),
+        revisar_em=_fusao.intervalos_de(linha, marcados),
+        procedencia_em=trechos_de_procedencia((t.texto, "glifo" if t.origem == "glifo" else LEITOR_DE_LINHA) for t in linha),
+        confianca_em=trechos_de_confianca((t.texto, t.confianca) for t in linha),
+    )
+
+
 def _linhas_da_reserva(
     imagem: np.ndarray,
     retangulos: Sequence[Retangulo],
@@ -1924,49 +1987,12 @@ def _linhas_da_reserva(
     palavras, falha = leitor.ler_folha(_com_diagramas_em_branco(_imagem_do_leitor(imagem, dpi), retangulos), lingua=lingua, dpi=dpi)
     if falha or not palavras:
         return ([], falha)
-    grupos: dict[tuple[int, int, int], list[_tesseract.Palavra]] = {}
-    for palavra in palavras:
-        grupos.setdefault((palavra.bloco, palavra.paragrafo, palavra.linha), []).append(palavra)
-    caixas: list[_boxes.Caixa] = []
-    tokens: list[list[_fusao.Token]] = []
-    for grupo in (pedaco for g in grupos.values() for pedaco in _partida_no_vao(g)):
-        caixa = _boxes.Caixa(
-            min(p.caixa[0] for p in grupo),
-            min(p.caixa[1] for p in grupo),
-            max(p.caixa[2] for p in grupo),
-            max(p.caixa[3] for p in grupo),
-        )
-        confiancas = _tesseract.confiancas_por_token(grupo)
-        texto = " ".join(p.texto for p in grupo)
-        par = next(
-            (
-                c
-                for c in cruas_do_glifo
-                if c.caixa.altura <= 2 * caixa.altura
-                and min(c.caixa.y2, caixa.y2) - max(c.caixa.y1, caixa.y1) > 0.5 * caixa.altura
-                and min(c.caixa.x2, caixa.x2) > max(c.caixa.x1, caixa.x1)
-            ),
-            None,
-        )
-        caixas.append(caixa)
-        if par is not None:
-            tokens.append(_fusao.fundir(par.texto, texto, existe=existe, confiancas_do_leitor=confiancas))
-        else:
-            tokens.append(
-                [_fusao.Token(t, "outro", t, c) for t, c in zip(texto.split(), confiancas, strict=True)]
-            )
+    pedacos, caixas = _pedacos_da_reserva(palavras)
+    tokens = _tokens_da_reserva(pedacos, caixas, cruas_do_glifo, existe)
     marcadas = _fusao.marcar(tokens, existe=existe) if marca_por_palavra else [frozenset[int]() for _ in tokens]
     return (
         [
-            _Cru(
-                texto=_fusao.texto_fundido(linha),
-                caixa=caixa,
-                confianca=min((t.confianca for t in linha if t.confianca is not None), default=0.0),
-                procedencia=menos_confiavel(["glifo" if t.origem == "glifo" else LEITOR_DE_LINHA for t in linha]),
-                revisar_em=_fusao.intervalos_de(linha, marcados),
-                procedencia_em=trechos_de_procedencia((t.texto, "glifo" if t.origem == "glifo" else LEITOR_DE_LINHA) for t in linha),
-                confianca_em=trechos_de_confianca((t.texto, t.confianca) for t in linha),
-            )
+            _crua_da_reserva(caixa, linha, marcados)
             for caixa, linha, marcados in zip(caixas, tokens, marcadas, strict=True)
             if linha and not _e_lixo_da_reserva(linha, existe)
         ],

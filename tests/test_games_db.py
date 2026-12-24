@@ -23,7 +23,7 @@ import chess
 
 from chess_diagram_ocr import games_db
 from chess_diagram_ocr.cli.games import _books, _matches_from_json, _matches_to_json, main, parse_args
-from chess_diagram_ocr.gallery_scan import GalleryEntry
+from chess_diagram_ocr.gallery_scan import GalleryEntry, GalleryIndex, load_index, save_index
 from chess_diagram_ocr.games_db import (
     SEM_FIM,
     WORKER_ENV,
@@ -540,6 +540,25 @@ class PosicaoTests(unittest.TestCase):
         self.assertEqual(varios.counts, um.counts)
         self.assertEqual(varios.games_read, um.games_read)
 
+    def _varrer(self, texto: str, colocacao: str) -> PositionIndex:
+        with tempfile.TemporaryDirectory() as pasta:
+            base = Path(pasta) / "base.pgn"
+            base.write_text(texto, encoding="utf-8")
+            return scan_by_positions(base, {colocacao}, workers=1)
+
+    def test_a_posicao_que_se_repete_na_partida_conta_uma_partida(self) -> None:
+        """A contagem decide se preencher os campos é honesto: três repetições eram "3 partidas"."""
+        movetext = "1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 5. Nf3 *"
+        colocacao, _, _ = colocacao_apos(movetext, 1)
+        indice = self._varrer(f'[Event "E"]\n[White "A"]\n[Black "B"]\n\n{movetext}\n', colocacao)
+        self.assertEqual(1, indice.counts[colocacao])
+        self.assertEqual([1], [achado.move_number for achado in indice.hits[colocacao]], "a primeira passagem")
+
+    def test_o_comentario_que_quebra_a_linha_num_colchete_nao_perde_lances(self) -> None:
+        colocacao, _, _ = colocacao_apos("1. e4 e5 2. Nf3", 3)
+        texto = '[Event "E"]\n[White "A"]\n[Black "B"]\n\n1. e4 {no relógio\n[%clk 0:10:00]} e5 2. Nf3 {fim} *\n'
+        self.assertEqual({colocacao: 1}, self._varrer(texto, colocacao).counts)
+
     # ----------------------------------------------- o porteiro de ocupação (S-85)
     # 3,6× medido, e o que estes quatro guardam é que ele não mudou uma resposta.
 
@@ -852,6 +871,19 @@ class ComandoTests(unittest.TestCase):
             args = parse_args(["--all", "--gallery-dir", str(galeria), "--pdf-dir", str(galeria)])
             self.assertEqual(sorted(caminho.stem for caminho in _books(args)), ["A", "B"])
 
+    def test_o_livro_e_o_que_o_indice_diz_e_nao_sempre_um_pdf(self) -> None:
+        """O DjVu varrido virava `Livro.pdf`, que o índice recusa como sendo de outro livro -- e parava o `--all`."""
+        with tempfile.TemporaryDirectory() as pasta:
+            galeria = Path(pasta)
+            djvu = galeria / "outra" / "Livro.djvu"
+            djvu.parent.mkdir()
+            djvu.write_bytes(b"AT&TFORM")
+            save_index(djvu, GalleryIndex(entries=[]), directory=galeria)
+            args = parse_args(["--all", "--gallery-dir", str(galeria), "--pdf-dir", str(galeria)])
+            (livro,) = _books(args)
+            self.assertTrue(livro.samefile(djvu))
+            self.assertIsNotNone(load_index(livro, directory=galeria))
+
     def test_livro_nao_varrido_avisa_e_nao_entra(self) -> None:
         with tempfile.TemporaryDirectory() as pasta:
             args = parse_args(["--book", "inexistente", "--gallery-dir", pasta, "--pdf-dir", pasta])
@@ -993,7 +1025,7 @@ class CasamentosNoDiscoTests(unittest.TestCase):
 
     def test_a_ida_e_volta_preserva_tudo(self) -> None:
         livro = Path("Karpov 1.pdf")
-        original = {livro: [self._casamento(), self._casamento(page_index=9, games_matched=1)]}
+        original = {livro: [self._casamento(), self._casamento(page_index=9, games_matched=1, caption_confirmed=True)]}
 
         with tempfile.TemporaryDirectory() as tmp:
             caminho = Path(tmp) / "matches.json"

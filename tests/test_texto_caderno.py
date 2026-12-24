@@ -378,6 +378,17 @@ class LexicoDoLivroTests(_ComLivro):
         self.assertEqual(lexico.desconhecidas(texto, base | cad.lexico()), ())
         self.assertFalse(cad.acrescentar_ao_lexico("GROSSMEISTER"), "é a mesma palavra, e não entra duas vezes")
 
+    def test_lexico_ilegivel_nao_e_lexico_vazio(self) -> None:
+        """Bytes que não são UTF-8 nem ANSI: acrescentar uma palavra não pode apagar as que a pessoa já tinha."""
+        cad = self.abrir()
+        arquivo = cad.pasta / "lexico.txt"
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        dados = "петросян\nспасский\nсмыслов\nэйве\n".encode() + "Grünfeld\n".encode("cp1252") + b"\x81\n"
+        arquivo.write_bytes(dados)
+
+        self.assertFalse(cad.acrescentar_ao_lexico("petrosian"))
+        self.assertEqual(dados, arquivo.read_bytes())
+
 
 class AbreDoCadernoTests(unittest.TestCase):
     def estado(self, **campos: object) -> caderno.EstadoDaFolha:

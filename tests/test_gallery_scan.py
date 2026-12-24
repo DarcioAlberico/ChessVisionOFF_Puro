@@ -285,6 +285,17 @@ class AcervoVarridoSemJanelaTests(unittest.TestCase):
 
         self.assertIn("um.pdf", self.varridos)
 
+    def test_a_galeria_de_outro_livro_nao_derruba_a_noite(self) -> None:
+        """Dois livros de mesmo nome: a recusa é de um, e os 32 seguintes não têm nada com isso."""
+
+        def _recusa(pdf: Path) -> None:
+            if pdf.name == "dois.pdf":
+                raise GaleriaDeOutroLivro(Path("dois.index.json"), "outra/dois.pdf", pdf)
+
+        with mock.patch.object(cli_scan, "load_index", _recusa):
+            self.assertEqual(1, cli_scan.main(self._args()))
+        self.assertEqual(["um.pdf"], self.varridos)
+
     def test_um_livro_quebrado_nao_derruba_a_noite(self) -> None:
         """3,5 h de varredura não podem terminar em traceback por causa de um PDF corrompido --
         e o código de saída diz que houve erro, para quem chamou de um script saber."""

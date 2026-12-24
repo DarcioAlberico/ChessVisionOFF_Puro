@@ -31,7 +31,7 @@ from chess_diagram_ocr.audit import (
 )
 from chess_diagram_ocr.cli import audit as cli_audit
 from chess_diagram_ocr.cli import train as cli_train
-from chess_diagram_ocr.labels import ILLEGAL_OK, label_origins
+from chess_diagram_ocr.labels import ILLEGAL_OK, DatasetEntry, LabelStore, label_origins
 from chess_diagram_ocr.splits import group_keys
 
 LEGAL = "4k3/8/8/8/8/8/8/4K3"
@@ -227,6 +227,22 @@ class MutationTests(unittest.TestCase):
             # A colocacao das pecas nao mudou.
             content = fx.csv.read_text(encoding="utf-8")
             self.assertIn(TURN_FLIP, content)
+
+    def test_a_correcao_da_vez_chega_tambem_a_coluna_que_a_declara(self) -> None:
+        """Quem lê a vez lê a coluna antes da FEN: corrigida só a FEN, a amostra continuava com a vez errada."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fx = Fixture(tmp)
+            fx.add("turno.png", TURN_FLIP)
+            fx.add("calada.png", TURN_FLIP)
+            store = LabelStore(fx.csv)
+            store.append(DatasetEntry(filename="turno.png", fen=f"{TURN_FLIP} w - - 0 1", side_to_move="w"))
+            store.append(DatasetEntry(filename="calada.png", fen=f"{TURN_FLIP} w - - 0 1"))
+
+            self.assertEqual(2, apply_side_to_move_fixes(fx.csv, audit_dataset(fx.csv, fx.samples)))
+
+            turno, calada = store.read()
+            self.assertEqual(("b", "b"), (turno.side_to_move, turno.resolved_side_to_move))
+            self.assertEqual(("", "b"), (calada.side_to_move, calada.resolved_side_to_move), "quem não declarava não passa a declarar")
 
     def test_quarantine_moves_fatal_rows_out(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

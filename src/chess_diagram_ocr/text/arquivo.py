@@ -96,7 +96,7 @@ def de_json(dados: Any) -> DocumentoRico:
         raise ArquivoInvalido("o arquivo não traz documento nenhum")
     try:
         return DocumentoRico.de_json(dados["documento"])
-    except (TypeError, ValueError, KeyError) as erro:
+    except (TypeError, ValueError, KeyError, OverflowError) as erro:
         # A folha de origem estragada é `PaginaInvalida` (S-848), e quem abre o arquivo só pega esta.
         raise ArquivoInvalido(f"o documento do arquivo não se lê: {erro}") from erro
 

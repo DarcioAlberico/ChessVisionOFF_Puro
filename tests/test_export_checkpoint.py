@@ -258,6 +258,18 @@ class ModelIdentityTests(unittest.TestCase):
             retomado = load_partial(path, params(model_identity="8787400-222"))
             self.assertIsNotNone(retomado)
 
+    def test_outro_livro_de_mesmo_nome_recusa_o_parcial(self) -> None:
+        """`a/Livro.pdf` e `b/Livro.pdf` saem no mesmo `PGN/Livro.pgn`: metade de um virava metade do outro."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "livro.partial.jsonl"
+            writer = CheckpointWriter(path, params(source_hash="aaa"), every=1)
+            writer.record_page(0, [position(0, 1)])
+            writer.flush()
+
+            self.assertIsNone(load_partial(path, params(source_hash="bbb")))
+            self.assertIsNotNone(load_partial(path, params(source_hash="aaa")))
+            self.assertIsNotNone(load_partial(path, params()), "quem não registra o conteúdo não recusa por ele")
+
     def test_a_mensagem_diz_que_o_arquivo_do_modelo_mudou(self) -> None:
         antigos = params(model_identity="a")
         novos = params(model_identity="b")
@@ -466,6 +478,21 @@ class CancelAndResumeTests(unittest.TestCase):
                 inteiro.read_text(encoding="utf-8").replace("inteiro.proveniencia", "X"),
             )
             self.assertFalse(partial_path_for(interrompido).exists())
+
+    def test_o_parcial_fica_enquanto_o_pgn_nao_foi_escrito(self) -> None:
+        """O `.pgn` aberto noutro programa recusa a gravação: a varredura inteira sumia com o parcial."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            saida = Path(tmpdir) / "livro.pgn"
+            with (
+                patch("chess_diagram_ocr.pdf_to_pgn.write_gated_pgn", side_effect=PermissionError("em uso")),
+                self.assertRaises(PermissionError),
+            ):
+                save_pdf_positions_to_pgn(pdf_source=Path("livro.pdf"), output_path=saida)
+            self.assertTrue(partial_path_for(saida).exists())
+
+            report = save_pdf_positions_to_pgn(pdf_source=Path("livro.pdf"), output_path=saida)
+            self.assertEqual(len(report.accepted), self.page_count)
+            self.assertFalse(partial_path_for(saida).exists())
 
     def test_resume_disabled_starts_over(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -183,10 +183,24 @@ def scan_book(
 ) -> BookResult:
     """Uma passada, dois artefatos. Erro vira linha do relatório, não interrupção da noite."""
     resultado = BookResult(pdf=pdf_path.name)
+    comeco = time.perf_counter()
+    try:
+        _varrer_livro(pdf_path, args, resultado, caption_reader=caption_reader)
+    except Exception as exc:  # noqa: BLE001 - um livro quebrado nao pode derrubar a noite
+        # Mesma razao do `batch` (S-126): o relatorio ja diz o que falhou, em pt-BR. Cobre a leitura
+        # e a gravacao do indice, e nao so a varredura: a galeria de outro livro de mesmo nome e o
+        # disco cheio tambem sao de um livro so.
+        logger.debug("Falha ao varrer %s.", pdf_path.name, exc_info=True)
+        resultado.error = message_for(exc)
+        resultado.seconds = time.perf_counter() - comeco
+    return resultado
+
+
+def _varrer_livro(pdf_path: Path, args: argparse.Namespace, resultado: BookResult, *, caption_reader: object) -> None:
     anterior = None if args.force else load_index(pdf_path)
     if anterior is not None and anterior.complete and anterior.entries and not args.force:
         resultado.skipped = f"índice completo com {len(anterior.entries)} diagrama(s)"
-        return resultado
+        return
 
     construtor = (
         None
@@ -194,24 +208,16 @@ def scan_book(
         else ReviewQueueBuilder(pdf_path, cache_dir=DEFAULT_CACHE_DIR)
     )
     comeco = time.perf_counter()
-    try:
-        indice = build_gallery_index(
-            pdf_path,
-            args.model,
-            dpi=args.dpi,
-            max_boards_per_page=args.max_boards,
-            reading_order=DEFAULT_READING_ORDER,
-            caption_reader=caption_reader,
-            resume_from=anterior,
-            on_scanned=None if construtor is None else construtor.feed,
-        )
-    except Exception as exc:  # noqa: BLE001 - um livro quebrado nao pode derrubar a noite
-        # Mesma razao do `batch` (S-126): o relatorio ja diz o que falhou, em pt-BR.
-        logger.debug("Falha ao varrer %s.", pdf_path.name, exc_info=True)
-        resultado.error = message_for(exc)
-        resultado.seconds = time.perf_counter() - comeco
-        return resultado
-
+    indice = build_gallery_index(
+        pdf_path,
+        args.model,
+        dpi=args.dpi,
+        max_boards_per_page=args.max_boards,
+        reading_order=DEFAULT_READING_ORDER,
+        caption_reader=caption_reader,
+        resume_from=anterior,
+        on_scanned=None if construtor is None else construtor.feed,
+    )
     resultado.seconds = time.perf_counter() - comeco
     resultado.diagrams = len(indice)
     resultado.pages = indice.pages_scanned
@@ -224,14 +230,13 @@ def scan_book(
             # A fila que nao leu nao e regravada (S-812): o indice da Galeria ja foi salvo, e o
             # relatorio diz por que a fila nao foi.
             resultado.error = lida.mensagem
-            return resultado
+            return
         nova = construtor.finish()
         # A passada pode ter sido retomada (S-120): o que ela nao releu fica como estava (S-816).
         fila = fundir_fila_retomada(lida.valor, nova, paginas_vistas=nova.paginas_vistas)
         lida.caminho.parent.mkdir(parents=True, exist_ok=True)
         gravar_fila(lida.com(fila))
         resultado.queued = len(fila.items)
-    return resultado
 
 
 @cli_errors

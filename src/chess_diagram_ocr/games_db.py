@@ -975,6 +975,8 @@ def _collect_players(
                     branco = ""
                 casado = _RE_HEADER.match(linha.rstrip())
                 if casado is None:
+                    if movetext:  # o `[%clk` de um comentário: ver `_scan_positions_chunk`
+                        movetext.append(linha.strip())
                     continue
                 campo, valor = casado.group(1), casado.group(2)
                 if campo in _KEPT_HEADERS:
@@ -1181,9 +1183,12 @@ def _scan_positions_chunk(argumento: tuple[Path, int, int, frozenset[str], froze
         if not movetext and not fen:
             return
         partida = GameRecord(headers=dict(cabecalho), movetext=" ".join(movetext), setup_fen=fen)
+        vistas: set[str] = set()
         for colocacao, lance, vez in partida.positions(ocupacoes):
-            if colocacao not in alvos:
+            # A contagem é de **partidas** (S-74): a que repete a posição três vezes é uma só.
+            if colocacao not in alvos or colocacao in vistas:
                 continue
+            vistas.add(colocacao)
             resultado.counts[colocacao] = resultado.counts.get(colocacao, 0) + 1
             guardados = resultado.hits.setdefault(colocacao, [])
             if len(guardados) < max_hits:
@@ -1205,6 +1210,10 @@ def _scan_positions_chunk(argumento: tuple[Path, int, int, frozenset[str], froze
                     resultado.games_read += 1
                 casado = _RE_HEADER.match(decodificar_linha(linha).rstrip())
                 if casado is None:
+                    # Com movetext aberto, é o `[%clk …]` de um comentário quebrado em 80 colunas, e
+                    # não header: descartado, levava junto o `}` e os lances do resto da linha.
+                    if movetext:
+                        movetext.append(decodificar_linha(linha.strip()))
                     continue
                 if casado.group(1) in _KEPT_HEADERS:
                     cabecalho[casado.group(1)] = casado.group(2)

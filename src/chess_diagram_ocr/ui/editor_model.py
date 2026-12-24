@@ -33,6 +33,7 @@ __all__ = [
     "DiagramEditorModel",
     "DiagramState",
     "EditorBinding",
+    "OutrosLeitores",
     "SaveKind",
     "SaveTarget",
 ]
@@ -139,6 +140,16 @@ def unsaved_hand_edit(item: RecognizedDiagram, fen: str, side: str) -> bool:
 
 
 @dataclass
+class OutrosLeitores:
+    """O que disseram desta página os leitores que não são o modelo. As chaves são índices de diagrama."""
+
+    net_corrected: set[int] = field(default_factory=set)
+    second_opinion: dict[int, tuple[int, ...]] = field(default_factory=dict)
+    from_book: dict[int, str] = field(default_factory=dict)
+    book_squares: dict[int, tuple[int, ...]] = field(default_factory=dict)
+
+
+@dataclass
 class DiagramEditorModel:
     """As três listas paralelas, o índice selecionado e o vínculo -- sem Tk."""
 
@@ -221,10 +232,7 @@ class DiagramEditorModel:
         self.origin = origin
         # Os indices sao por carregamento: o diagrama 2 desta pagina nao e o diagrama 2 da
         # anterior, e herdar a marca de "veio da Net" gravaria a procedencia errada.
-        self.net_corrected.clear()
-        self.second_opinion.clear()
-        self.from_book.clear()
-        self.book_squares.clear()
+        self._trocar_de_leitores(OutrosLeitores())
         self.selected = 0
 
     def adopt(
@@ -236,6 +244,7 @@ class DiagramEditorModel:
         page_key: tuple[str, int],
         origin: RecognitionOrigin | None = None,
         selected: int = 0,
+        leitores: OutrosLeitores | None = None,
     ) -> None:
         """Restaura um resultado de página vindo do cache, **por referência**.
 
@@ -250,6 +259,9 @@ class DiagramEditorModel:
         escrevia no `labels.csv` o `source_page` da página errada, ou nenhum. O diagrama nunca
         ficava verde, porque o verde é esse mesmo `source_page` lido de volta -- e reabrir o
         livro não consertava, porque o defeito estava na linha gravada e não na tela.
+
+        **E o que os outros leitores disseram (`leitores`) também**, pela mesma razão: virar a página
+        e voltar trocava a rota do rótulo de `pgn-do-livro` para `ocr-corrigido`.
         """
         self.items = items
         self.fen_edits = fens
@@ -259,11 +271,19 @@ class DiagramEditorModel:
         self.origin = origin
         self.review_position = None
         self.editing_sample = None
-        self.net_corrected.clear()
-        self.second_opinion.clear()
-        self.from_book.clear()
-        self.book_squares.clear()
+        self._trocar_de_leitores(leitores or OutrosLeitores())
         self.selected = max(0, min(selected, len(items) - 1)) if items else 0
+
+    def outros_leitores(self) -> OutrosLeitores:
+        """As coleções vivas, **por referência**, para o cache da página as devolver em `adopt`."""
+        return OutrosLeitores(self.net_corrected, self.second_opinion, self.from_book, self.book_squares)
+
+    def _trocar_de_leitores(self, leitores: OutrosLeitores) -> None:
+        """Troca as coleções, e não as esvazia: as de antes podem estar no cache da página delas."""
+        self.net_corrected = leitores.net_corrected
+        self.second_opinion = leitores.second_opinion
+        self.from_book = leitores.from_book
+        self.book_squares = leitores.book_squares
 
     def clear(self) -> None:
         self.items = []
@@ -275,10 +295,7 @@ class DiagramEditorModel:
         self.review_position = None
         self.editing_sample = None
         self.origin = None
-        self.net_corrected.clear()
-        self.second_opinion.clear()
-        self.from_book.clear()
-        self.book_squares.clear()
+        self._trocar_de_leitores(OutrosLeitores())
 
     def unbind_page(self) -> None:
         """Solta o vínculo com a página sem apagar o conteúdo do editor.
@@ -496,6 +513,14 @@ class DiagramEditorModel:
         se perde; a que difere do último gravado, sim."""
         return any(unsaved_hand_edit(item, fen, side) for item, fen, side in zip(
             self.items, self.fen_edits, self.side_edits, strict=False))
+
+    def por_gravar_da_pessoa(self) -> bool:
+        """Como `has_unsaved_hand_edits`, sem o que a Net, a segunda opinião ou o PGN do livro puseram: isso
+        uma releitura põe de novo."""
+        return any(
+            (item.edited_by_hand or item.side_to_move_source == "manual") and unsaved_hand_edit(item, fen, side)
+            for item, fen, side in zip(self.items, self.fen_edits, self.side_edits, strict=False)
+        )
 
     def hand_edited_indices(self) -> frozenset[int]:
         """Os diagramas cuja posição na tela difere da leitura (OCR_UI passo 13).

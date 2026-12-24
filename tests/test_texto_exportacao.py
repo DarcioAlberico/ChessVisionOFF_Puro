@@ -253,6 +253,34 @@ class MarkdownTests(unittest.TestCase):
         doc = rico.aplicar(rico.de_texto("negrito e resto"), 0, 8, negrito=True)
         self.assertIn("**negrito** ", exportacao.exportar(doc, exportacao.Markdown()).conteudo)
 
+    def test_o_titulo_de_varias_corridas_e_um_titulo_so(self) -> None:
+        """Uma palavra em itálico no meio parte o título em três corridas, e não em três títulos."""
+        doc = rico.aplicar_estilo(rico.de_texto("Capitulo tres final"), 0, 19, "titulo")
+        doc = rico.aplicar(doc, 9, 13, italico=True)
+        self.assertEqual(3, len(doc.corridas))
+        self.assertIn("# Capitulo *tres* final", exportacao.exportar(doc, exportacao.Markdown()).conteudo)
+        self.assertIn("<h2>Capitulo <em>tres</em> final</h2>", exportacao.exportar(doc, exportacao.Html()).conteudo)
+
+    def test_dois_titulos_seguidos_sao_dois_titulos(self) -> None:
+        """Só as corridas de um mesmo título se juntam: a quebra de linha entre elas o termina."""
+        titulo = rico.Atributos(estilo="titulo")
+        doc = rico.DocumentoRico(corridas=tuple(rico.Corrida(t, titulo) for t in ("Parte 1\n\n", "Capitulo ", "dois\n")))
+        self.assertIn("# Parte 1\n\n# Capitulo dois", exportacao.exportar(doc, exportacao.Markdown()).conteudo)
+        self.assertEqual(2, exportacao.exportar(doc, exportacao.Html()).conteudo.count("<h2>"))
+
+    def test_a_imagem_de_nome_com_espaco_e_imagem(self) -> None:
+        """48 dos 62 livros do acervo têm espaço no nome, e o recorte leva o nome do livro."""
+        doc = rico.de_pagina(_pagina(BlocoDeDiagrama(indice=0, bbox=(0.0, 0.0, 90.0, 90.0))))
+        indice = next(c.bloco for c in doc.corridas if c.e_diagrama)
+        recortes = {indice: Path("Meu livro #1 (50%) ção.png")}
+        endereco = "diagramas/Meu%20livro%20%231%20%2850%25%29%20ção.png"
+        for alinhamento in ("esquerda", "centro"):
+            md = exportacao.exportar(doc, exportacao.Markdown(), recortes=recortes, diagramas=alinhamento).conteudo
+            self.assertIn(endereco, md)
+        ao_lado = exportacao.exportar(doc, exportacao.Markdown(), recortes=recortes, diagramas="esquerda", ao_lado=True).conteudo
+        self.assertIn(f'src="{endereco}"', ao_lado)
+        self.assertIn(f'src="{endereco}"', exportacao.exportar(doc, exportacao.Html(), recortes=recortes).conteudo)
+
 
 class HtmlTests(unittest.TestCase):
     def test_o_html_escapa_o_que_veio_do_ocr(self) -> None:

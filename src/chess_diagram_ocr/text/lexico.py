@@ -496,6 +496,6 @@ def _propor_juncao(
         # a grafia que o livro escolheu.
         return None
 
-    nova_esquerda = sem_espaco[: corte + 1] + junta + cauda_bruta[len(cauda) :]
+    nova_esquerda = sem_espaco[: corte + 1] + junta + cauda_bruta[cauda_bruta.index(cauda) + len(cauda) :]
     nova_direita = "" if fim < 0 else resto[fim + 1 :]
     return (nova_esquerda, nova_direita, {"esquerda": cabeca, "direita": cauda, "junta": junta})

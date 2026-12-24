@@ -103,6 +103,11 @@ class JuncaoTests(unittest.TestCase):
         self.assertEqual(1, len(juncoes))
         self.assertEqual("embarrassment", juncoes[0].junta)
 
+    def test_a_sujeira_antes_da_cauda_nao_repete_a_letra(self) -> None:
+        """Um cisco lido como `'` no começo da linha: saía `embarrassmentt,`."""
+        novas, _juncoes = juntar_hifenizadas(["it was an em-", "'barrassment, for White"], LEXICO)
+        self.assertEqual(["it was an embarrassment,", "for White"], novas)
+
     def test_o_nome_proprio_hifenizado_nao_e_juntado(self) -> None:
         """Critério de aceite: `Xue-Fierro` é nome composto, e `xuefierro` não está na lista."""
         for par in (["a partida Xue-", "Fierro terminou"], ["jogada por Saint-", "Amant em 1843"]):

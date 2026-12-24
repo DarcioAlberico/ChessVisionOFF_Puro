@@ -131,7 +131,7 @@ class Contagem:
                 max(0, int(dados.get("cirilicas", 0))),
                 max(0, int(dados.get("latinas", 0))),
             )
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return cls()
 
 
@@ -220,7 +220,7 @@ class LinguaDoLivro:
         folhas = dados.get("folhas")
         try:
             paginas = tuple(int(f) - 1 for f in folhas) if isinstance(folhas, (list, tuple)) else ()
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             paginas = ()
         return cls(
             manual if manual in LINGUAS else "",

@@ -98,7 +98,7 @@ def _print_calibration(report: EvaluationReport, target: float | None) -> None:
     print()
 
 
-def _print_report(report: EvaluationReport, show_errors: int, calibration_target: float | None = None) -> None:
+def _print_cabecalho(report: EvaluationReport) -> None:
     print()
     print("=" * 78)
     print(f"Avaliação -- split '{report.split}'")
@@ -118,6 +118,9 @@ def _print_report(report: EvaluationReport, show_errors: int, calibration_target
         for linha in textwrap.wrap(report.split_caveat, width=72):
             print(f"     {linha}")
     print()
+
+
+def _print_acertos(report: EvaluationReport) -> None:
     print("  Acurácia")
     print(f"    Exata por tabuleiro .......... {report.board_exact_accuracy:.4f}   <-- métrica primária")
     print(f"    Com até 1 casa errada ........ {report.board_within_one_accuracy:.4f}")
@@ -130,6 +133,9 @@ def _print_report(report: EvaluationReport, show_errors: int, calibration_target
     print(f"    Predições ilegais ............ {report.illegal_predictions} ({report.illegal_rate:.4f})")
     print(f"    Rótulos ilegais no split ..... {report.illegal_expected}")
     print()
+
+
+def _print_decodificacao(report: EvaluationReport) -> None:
     print("  Decodificação")
     if not report.constrained_decoding:
         print("    Argmax puro (--no-constrained-decoding)")
@@ -144,6 +150,9 @@ def _print_report(report: EvaluationReport, show_errors: int, calibration_target
         print(f"    Tabuleiros exatos perdidos ... {report.decoder_hurt}   <-- tem de ser 0")
         print(f"    Buscas sem solução ........... {report.decoder_gave_up}")
     print()
+
+
+def _print_confianca(report: EvaluationReport) -> None:
     print("  Calibração da confiança")
     metrics = report.as_dict()
     print(f"    Média quando acerta .......... {metrics['mean_confidence_when_correct']:.4f}")
@@ -158,7 +167,9 @@ def _print_report(report: EvaluationReport, show_errors: int, calibration_target
         veredito = "mínimo é melhor" if delta > 0.01 else ("média é melhor" if delta < -0.01 else "empate")
         print(f"    Veredito ..................... {veredito} (Δ {delta:+.4f})")
     print()
-    _print_calibration(report, calibration_target)
+
+
+def _print_classes(report: EvaluationReport) -> None:
     print("  Por classe")
     print(f"    {'classe':>7} {'suporte':>8} {'recall':>8} {'precisão':>9}")
     for name, values in report.per_class().items():
@@ -173,14 +184,27 @@ def _print_report(report: EvaluationReport, show_errors: int, calibration_target
         for expected, predicted, count in confusions:
             print(f"    {expected:>5} -> {predicted:<5} {count}")
 
+
+def _print_erros(report: EvaluationReport, quantos: int) -> None:
     failing = [board for board in report.boards if not board.is_exact]
-    if failing and show_errors:
-        print()
-        print(f"  Tabuleiros com erro (primeiros {min(show_errors, len(failing))} de {len(failing)})")
-        for board in sorted(failing, key=lambda b: -b.errors)[:show_errors]:
-            print(f"    {board.filename}  erros={board.errors}  conf_min={board.min_confidence:.3f}")
-            print(f"      esperado: {board.expected_fen.split()[0]}")
-            print(f"      predito : {board.predicted_fen}")
+    if not failing or not quantos:
+        return
+    print()
+    print(f"  Tabuleiros com erro (primeiros {min(quantos, len(failing))} de {len(failing)})")
+    for board in sorted(failing, key=lambda b: -b.errors)[:quantos]:
+        print(f"    {board.filename}  erros={board.errors}  conf_min={board.min_confidence:.3f}")
+        print(f"      esperado: {board.expected_fen.split()[0]}")
+        print(f"      predito : {board.predicted_fen}")
+
+
+def _print_report(report: EvaluationReport, show_errors: int, calibration_target: float | None = None) -> None:
+    _print_cabecalho(report)
+    _print_acertos(report)
+    _print_decodificacao(report)
+    _print_confianca(report)
+    _print_calibration(report, calibration_target)
+    _print_classes(report)
+    _print_erros(report, show_errors)
     print()
 
 

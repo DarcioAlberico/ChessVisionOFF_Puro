@@ -45,10 +45,17 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from ..arquivo_do_dono import GravacaoRecusada
 from ..arvore_de_aberturas import DEFAULT_TREE_PATH, PROFUNDIDADE
 from ..arvore_de_aberturas import construir as construir_arvore
 from ..atomic_io import atomic_write_text
-from ..gallery import DEFAULT_GALLERY_DIR, load_annotations, save_annotations
+from ..gallery import (
+    DEFAULT_GALLERY_DIR,
+    GaleriaDeOutroLivro,
+    livro_do_arquivo,
+    load_annotations,
+    save_annotations,
+)
 from ..gallery_scan import GalleryIndex, load_index
 from ..games_cache import DEFAULT_STORE_PATH, open_store
 from ..games_census import BUCKETS, census_book, census_total
@@ -218,6 +225,7 @@ def _matches_to_json(matches_by_book: dict[Path, list[DiagramMatch]]) -> dict[st
                     "headers": casamento.headers,
                     "games_matched": casamento.games_matched,
                     "game_label": casamento.game_label,
+                    "caption_confirmed": casamento.caption_confirmed,
                     "candidates": [candidata.to_dict() for candidata in casamento.candidates],
                 }
                 for casamento in casamentos
@@ -241,6 +249,7 @@ def _matches_from_json(path: Path, books: Sequence[Path]) -> dict[Path, list[Dia
                 headers=dict(item.get("headers") or {}),
                 games_matched=int(item.get("games_matched", 1)),
                 game_label=str(item.get("game_label", "")),
+                caption_confirmed=bool(item.get("caption_confirmed", False)),
                 # Ausente na v1, e vazio é a resposta honesta: aquele artefato não guardou as
                 # candidatas, e inventar uma lista de um elemento diria "só existe esta".
                 candidates=tuple(PositionHit.from_dict(c) for c in (item.get("candidates") or [])),
@@ -265,7 +274,11 @@ def _books(args: argparse.Namespace) -> list[Path]:
         faltando = [pedaco for pedaco in args.book if not any(pedaco.lower() in nome.lower() for nome in nomes)]
         for pedaco in faltando:
             logger.warning("Nenhum livro varrido casa com %r. Varra-o na aba Galeria primeiro.", pedaco)
-    return [args.pdf_dir / f"{nome}.pdf" for nome in escolhidos]
+    # O livro é o que o índice diz que varreu: pelo nome, um DjVu virava um `.pdf` que não existe, e
+    # que o próprio índice recusava como sendo de outro livro.
+    return [
+        livro_do_arquivo(args.gallery_dir / f"{nome}.index.json") or args.pdf_dir / f"{nome}.pdf" for nome in escolhidos
+    ]
 
 
 def _bases(args: argparse.Namespace) -> list[Path]:
@@ -307,14 +320,24 @@ def _apply(book: Path, indice: GalleryIndex, matches: list[DiagramMatch], args: 
     posição comum não preenche nada") ser a mesma nos dois lugares. Duas implementações dela
     divergiriam, e foi isso que a 6.4 encontrou nos rótulos de procedência.
     """
+    try:
+        anotacoes = load_annotations(book, directory=args.gallery_dir)
+    except GaleriaDeOutroLivro as recusa:
+        logger.error("%s: nada gravado. %s", book.name, recusa)
+        return
     modelo = GalleryModel(
         index=indice,
-        annotations=load_annotations(book, directory=args.gallery_dir),
+        annotations=anotacoes,
         pdf_path=book,
         gallery_dir=args.gallery_dir,
     )
     relatorio = modelo.apply_matches(matches, max_games=args.max_games)
-    save_annotations(book, modelo.annotations, directory=args.gallery_dir)
+    try:
+        save_annotations(book, modelo.annotations, directory=args.gallery_dir)
+    except GravacaoRecusada as recusa:
+        # Um livro com o JSON quebrado não pode levar os outros do `--all` junto.
+        logger.error("%s: nada gravado. %s", book.name, recusa)
+        return
     print(f"  gravados ................... {relatorio.fields} campo(s) em {relatorio.touched} diagrama(s)")
     print(f"  leituras confirmadas ....... {relatorio.confirmed}  ({relatorio.ambiguous} sem identificar a partida)")
     if relatorio.recovered:
@@ -493,6 +516,91 @@ def _exige_banco(caminho: Path, *, rotulo: str) -> None:
             conexao.close()
 
 
+def _construir_indice(args: argparse.Namespace) -> int:
+    """`--build-index`: descreve a base, e é construído uma vez para o acervo inteiro."""
+    bases = _bases(args)
+    if not bases:
+        logger.error("Base de partidas não encontrada. Ponha um .pgn em %s.", DEFAULT_DATABASE_DIR)
+        return EXIT_BAD_INPUT
+    indexacao = build_index(bases, args.index, progress=_index_progress(), podar=args.podar)
+    print(
+        f"índice: {indexacao.partidas} partidas em {args.index} ({args.index.stat().st_size / 1e6:.0f} MB); "
+        f"nesta rodada {indexacao.relidas} lidas de {indexacao.arquivos_relidos} arquivo(s), "
+        f"{indexacao.arquivos_pulados} arquivo(s) sem mudança, {indexacao.arquivos_removidos} removido(s)"
+    )
+    return 0
+
+
+def _limpar_o_cache(args: argparse.Namespace) -> int:
+    """`--limpar-cache`. Sem base à vista -- a pasta vazia, o disco fora do ar -- «tudo que não é desta base»
+    seria o arquivo inteiro, e o comando recusa em vez de apagar (S-806).
+    """
+    bases = _bases(args)
+    if not bases:
+        logger.error("Nenhuma base encontrada: sem saber que bases valem, limpar apagaria o cache inteiro.")
+        return EXIT_BAD_INPUT
+    with open_store(args.cache, database=bases) as cache:
+        removidas = cache.limpar()
+        print(f"cache: {removidas} posição(ões) de outro conjunto de bases apagadas; {len(cache)} ficam")
+    return 0
+
+
+def _montar_a_arvore(args: argparse.Namespace) -> int:
+    """`--build-tree`. **Refaz do zero**: cada linha dela é uma soma, e somar de novo o que já entrou
+    daria uma contagem plausível e errada (ver `arvore_de_aberturas.construir`).
+    """
+    bases = _bases(args)
+    if not bases:
+        logger.error("Base de partidas não encontrada. Ponha um .pgn em %s.", DEFAULT_DATABASE_DIR)
+        return EXIT_BAD_INPUT
+    # `--workers` e o mesmo botao das duas passadas: quem pede `1` esta depurando, e uma
+    # arvore que ignorasse o pedido daria dez processos onde ele pediu um.
+    passada = construir_arvore(
+        bases, args.arvore, profundidade=args.plies, workers=args.workers, progress=_tree_progress()
+    )
+    print(
+        f"árvore: {passada.ramos} lance(s) de {passada.partidas} partida(s) até o meio-lance "
+        f"{passada.profundidade}, em {args.arvore} ({passada.bytes_no_disco / 1e6:.0f} MB, "
+        f"{passada.segundos / 60:.1f} min)"
+    )
+    return 0
+
+
+def _casar_por_posicao(
+    indices: dict[Path, GalleryIndex], bases: list[Path], args: argparse.Namespace
+) -> dict[Path, list[DiagramMatch]] | None:
+    """Os casamentos por posição, ou `None` se a passada pela base não se completou."""
+    # Uma varredura para todos os livros: o custo e da passada, nao do alvo.
+    alvos = {entrada.placement for indice in indices.values() for entrada in indice.entries}
+    print(f"posições-alvo distintas: {len(alvos)}  (a varredura é uma só para todos os livros)")
+    indice_posicoes = _positions_index(bases, alvos, args)
+    if not indice_posicoes.complete:
+        # Sem passada nao ha o que casar, e casar com meia base seria pior que nao casar:
+        # e a contagem que autoriza preencher header (S-74/S-171).
+        return None
+    return {
+        livro: match_positions(indice.entries, indice_posicoes, max_games=args.max_games)
+        for livro, indice in indices.items()
+    }
+
+
+def _casar_por_nome(indices: dict[Path, GalleryIndex], bases: list[Path]) -> dict[Path, list[DiagramMatch]] | None:
+    """Os casamentos pela legenda, ou `None` se nenhuma traz os dois jogadores."""
+    pares = {
+        par
+        for indice in indices.values()
+        for entrada in indice.entries
+        if (par := pair_from_caption(entrada.caption)) is not None
+    }
+    print(f"pares de nomes distintos: {len(pares)}")
+    if not pares:
+        logger.warning("Nenhuma legenda destes livros traz os dois jogadores.")
+        return None
+    partidas = scan_by_players(bases, pares)
+    print(f"pares com partida na base: {len(partidas)}")
+    return {livro: match_entries(indice.entries, partidas) for livro, indice in indices.items()}
+
+
 @cli_errors
 def main(argv: list[str] | None = None) -> int:
     mp.freeze_support()  # o bundle da S-55 congela o processo; sem isto, `spawn` o reexecuta
@@ -500,56 +608,14 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(verbose=args.verbose, log_file=default_log_file())
     _exige_banco(args.cache, rotulo="--cache")
 
-    # O indice por nome nao depende de livro nenhum: ele descreve a base, e e construido uma
-    # vez para o acervo inteiro. Por isso sai antes de resolver quais livros processar.
-    if args.build_index:
-        bases = _bases(args)
-        if not bases:
-            logger.error("Base de partidas não encontrada. Ponha um .pgn em %s.", DEFAULT_DATABASE_DIR)
-            return EXIT_BAD_INPUT
-        # `indexacao`, e nao `partidas`: mais abaixo o mesmo nome recebe o dicionario de
-        # `scan_by_players`, e uma variavel com dois tipos na mesma funcao e o tipo de
-        # coincidencia que o verificador aponta e o leitor nao.
-        indexacao = build_index(bases, args.index, progress=_index_progress(), podar=args.podar)
-        print(
-            f"índice: {indexacao.partidas} partidas em {args.index} ({args.index.stat().st_size / 1e6:.0f} MB); "
-            f"nesta rodada {indexacao.relidas} lidas de {indexacao.arquivos_relidos} arquivo(s), "
-            f"{indexacao.arquivos_pulados} arquivo(s) sem mudança, {indexacao.arquivos_removidos} removido(s)"
-        )
-        return 0
-
-    # A limpeza do cache, como o indice: descreve a base e nao depende de livro nenhum. Sem base
-    # nenhuma a vista -- a pasta vazia, o disco fora do ar -- "tudo que nao e desta base" seria o
-    # arquivo inteiro, e o comando recusa em vez de apagar (S-806).
-    if args.limpar_cache:
-        bases = _bases(args)
-        if not bases:
-            logger.error("Nenhuma base encontrada: sem saber que bases valem, limpar apagaria o cache inteiro.")
-            return EXIT_BAD_INPUT
-        with open_store(args.cache, database=bases) as cache:
-            removidas = cache.limpar()
-            print(f"cache: {removidas} posição(ões) de outro conjunto de bases apagadas; {len(cache)} ficam")
-        return 0
-
-    # A árvore por posição, como o índice acima: ela descreve a base e não depende de livro
-    # nenhum. **Refaz do zero** -- cada linha dela é uma soma, e somar de novo o que já entrou
-    # daria uma contagem plausível e errada (ver `arvore_de_aberturas.construir`).
-    if args.build_tree:
-        bases = _bases(args)
-        if not bases:
-            logger.error("Base de partidas não encontrada. Ponha um .pgn em %s.", DEFAULT_DATABASE_DIR)
-            return EXIT_BAD_INPUT
-        # `--workers` e o mesmo botao das duas passadas: quem pede `1` esta depurando, e uma
-        # arvore que ignorasse o pedido daria dez processos onde ele pediu um.
-        passada = construir_arvore(
-            bases, args.arvore, profundidade=args.plies, workers=args.workers, progress=_tree_progress()
-        )
-        print(
-            f"árvore: {passada.ramos} lance(s) de {passada.partidas} partida(s) até o meio-lance "
-            f"{passada.profundidade}, em {args.arvore} ({passada.bytes_no_disco / 1e6:.0f} MB, "
-            f"{passada.segundos / 60:.1f} min)"
-        )
-        return 0
+    # Os três pedidos que descrevem a base, e não um livro: saem antes de resolver quais livros processar.
+    for pedido, atender in (
+        (args.build_index, _construir_indice),
+        (args.limpar_cache, _limpar_o_cache),
+        (args.build_tree, _montar_a_arvore),
+    ):
+        if pedido:
+            return atender(args)
 
     livros = _books(args)
     if not livros:
@@ -580,38 +646,11 @@ def main(argv: list[str] | None = None) -> int:
         return _finish(indices, casamentos_por_livro, args)
 
     print(f"livros: {len(indices)}  |  modo: {args.mode}")
-
     if args.mode == MODE_POSITIONS:
-        # Uma varredura para todos os livros: o custo e da passada, nao do alvo.
-        alvos = {entrada.placement for indice in indices.values() for entrada in indice.entries}
-        print(f"posições-alvo distintas: {len(alvos)}  (a varredura é uma só para todos os livros)")
-        indice_posicoes = _positions_index(bases, alvos, args)
-        if not indice_posicoes.complete:
-            # Sem passada nao ha o que casar, e casar com meia base seria pior que nao casar:
-            # e a contagem que autoriza preencher header (S-74/S-171).
-            return EXIT_FAILURE
-        casamentos_por_livro = {
-            livro: match_positions(indice.entries, indice_posicoes, max_games=args.max_games)
-            for livro, indice in indices.items()
-        }
-    else:
-        pares = {
-            par
-            for indice in indices.values()
-            for entrada in indice.entries
-            if (par := pair_from_caption(entrada.caption)) is not None
-        }
-        print(f"pares de nomes distintos: {len(pares)}")
-        if not pares:
-            logger.warning("Nenhuma legenda destes livros traz os dois jogadores.")
-            return 0
-        partidas = scan_by_players(bases, pares)
-        print(f"pares com partida na base: {len(partidas)}")
-        casamentos_por_livro = {
-            livro: match_entries(indice.entries, partidas) for livro, indice in indices.items()
-        }
-
-    return _finish(indices, casamentos_por_livro, args)
+        por_posicao = _casar_por_posicao(indices, bases, args)
+        return EXIT_FAILURE if por_posicao is None else _finish(indices, por_posicao, args)
+    por_nome = _casar_por_nome(indices, bases)
+    return 0 if por_nome is None else _finish(indices, por_nome, args)
 
 
 def _finish(

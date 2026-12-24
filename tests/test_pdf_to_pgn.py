@@ -629,6 +629,15 @@ class DeduplicationTests(unittest.TestCase):
             self.assertEqual(report.total, 3)
             self.assertIn("1 duplicados", report.summary())
 
+    def test_com_dedupe_a_posicao_nao_some_porque_a_primeira_copia_ficou_na_revisao(self) -> None:
+        """A cópia que passa no gate é a que fica; a duvidosa é a repetição, e não o contrário."""
+        duvidosa = replace(self.positions()[0], min_confidence=0.10)
+        boa = self.positions()[2]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            report = write_gated_pgn([duvidosa, boa], Path(tmpdir) / "book.pgn", source_name="book.pdf", dedupe=True)
+        self.assertEqual([10], [p.page_number for p in report.accepted])
+        self.assertEqual([1], [p.page_number for p in report.duplicates])
+
 
 class ExportGateTests(unittest.TestCase):
     """S-15: o PGN principal sai limpo e nada desaparece em silencio."""

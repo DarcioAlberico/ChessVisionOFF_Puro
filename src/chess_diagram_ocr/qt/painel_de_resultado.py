@@ -72,7 +72,7 @@ from chess_diagram_ocr import marcas_de_casa as mc
 from chess_diagram_ocr.config import DEFAULT_DPI, DEFAULT_MAX_BOARDS
 from chess_diagram_ocr.fen_utils import is_valid_fen, square_name
 from chess_diagram_ocr.qt import atalhos as qt_atalhos
-from chess_diagram_ocr.qt import decisoes_de_diagrama, tema
+from chess_diagram_ocr.qt import decisoes_de_diagrama, dialogos, tema
 from chess_diagram_ocr.qt import icones as qt_icones
 from chess_diagram_ocr.qt.atalhos import sequencia_qt
 from chess_diagram_ocr.qt.barra import BarraFluida
@@ -146,6 +146,7 @@ posição inicial e o campo de FEN vazio -- parece um diagrama reconhecido, e qu
 "Salvar" gravaria a posição inicial no `labels.csv` como se fosse leitura de uma página."""
 
 MOTIVO_LEITURA_EM_CURSO = "Gravar espera a leitura terminar: a amostra seria de uma página que está sendo substituída."
+MOTIVO_PAINEL_TRANCADO = "Gravar espera a operação em andamento terminar: ela usa o dataset."
 MOTIVO_SEM_DIAGRAMA = "Não há diagrama aberto."
 MOTIVO_SEM_DESFAZER = "Não há mudança anterior neste diagrama."
 MOTIVO_SEM_REFAZER = "Não há o que refazer: nada foi desfeito."
@@ -270,6 +271,7 @@ class PainelDeResultado(QWidget):
         leitura **e** a rota de rótulo dela, e a marca errada sai com o mesmo `Ctrl+Z`."""
         self._mostrando_reparadas = False
         """Se as casas que o decodificador trocou estão pintadas no tabuleiro (C1/X5)."""
+        self._gravacao_trancada = False
         self._edicao = 0
         """Quantas edições este painel recebeu. É o desempate do `Ctrl+Z` sem foco (S-243)."""
         """A pilha de desfazer, **por diagrama** (S-229): ela é zerada ao trocar de diagrama, e
@@ -279,7 +281,7 @@ class PainelDeResultado(QWidget):
         """Guarda contra o laço: escrever na FEN ou no rádio de lado dispara o sinal deles, que
         chamaria de volta quem acabou de escrever. É o `_montando` do Tk sob outro nome."""
 
-        self.paginas = PageResultsCache()
+        self.paginas = PageResultsCache(por_gravar=self.anotacoes.por_gravar)
         """O que já foi lido de cada página, para virar a página e voltar não custar outra leitura.
 
         **A chave inclui os parâmetros do OCR**, e é o que impede o cache de responder sobre uma
@@ -785,8 +787,29 @@ class PainelDeResultado(QWidget):
                 side_edits=self.modelo.side_edits,
                 selected_index=self.modelo.clamped_index(),
                 origin=self.modelo.origin,
+                leitores=self.modelo.outros_leitores(),
             ),
         )
+
+    def perde_ao_trocar(self, chave: tuple[str, int] | None = None) -> bool:
+        """Se pôr outra coisa no editor perde trabalho: o que está nele não foi gravado **e** não tem
+        para onde ir.
+
+        A página lida vai ao cache ao ser deixada, e de lá volta. O recorte de área, o item da fila e a
+        amostra do dataset não são de página nenhuma; e a página `chave`, relida, é trocada por si mesma.
+        """
+        if self.modelo.page_key not in (None, chave):
+            return False
+        return self.modelo.por_gravar_da_pessoa() or any(map(self.anotacoes.por_gravar, self.modelo.items))
+
+    def pode_trocar(self, chave: tuple[str, int] | None = None) -> bool:
+        """Pergunta antes de perder (`perde_ao_trocar`). `False`: a pessoa quer ficar com o que está aberto."""
+        return not self.perde_ao_trocar(chave) or dialogos.perguntar_substituir(self)
+
+    def lidos_da_pagina(self, pagina: int) -> list[RecognizedDiagram]:
+        """Os diagramas já lidos dessa página, esteja ela no editor ou só guardada."""
+        guardado = self.paginas.get(self._documento(), pagina, self._parametros())
+        return list(guardado.items) if guardado is not None else []
 
     def restaurar_pagina(self, pagina: int) -> None:
         """Traz de volta o reconhecimento daquela página, se houver, ao trocar de página.
@@ -798,6 +821,8 @@ class PainelDeResultado(QWidget):
         documento = self._documento()
         guardado = self.paginas.get(documento, pagina, self._parametros())
         acao = decide_page_switch(stored=guardado, current_is_page_result=self.modelo.page_key is not None)
+        if self.perde_ao_trocar():
+            acao = PageSwitch.KEEP  # virar a página não é pedir para trocar a amostra que está sendo corrigida
         if acao is PageSwitch.RESTORE:
             assert guardado is not None
             # `adopt` e não `load`: as listas voltam **por referência**, e copiá-las desfaria a
@@ -811,12 +836,30 @@ class PainelDeResultado(QWidget):
                 page_key=(documento, guardado.page_index),
                 origin=guardado.origin,
                 selected=guardado.clamped_index(),
+                leitores=guardado.leitores,
             )
             self._repovoar_lista()
             self.lista.setCurrentRow(self.modelo.clamped_index())
         elif acao is PageSwitch.CLEAR:
             self.limpar()
             self.estado.emit(f"Página {pagina + 1}: sem reconhecimento ainda. Rode o OCR.")
+
+    def selecionar_da_pagina(self, pagina: int, itens: Sequence[RecognizedDiagram], indice: int) -> bool:
+        """Seleciona um diagrama lido desta página, trazendo-a de volta se o editor mostra um recorte ou uma amostra.
+
+        `False`: a pessoa quis ficar com o que estava aberto.
+        """
+        chave = (self._documento(), pagina)
+        if self.modelo.page_key != chave:
+            if not self.pode_trocar():
+                return False
+            self.lembrar_pagina()
+            self.modelo.clear()
+            self.restaurar_pagina(pagina)
+            if self.modelo.page_key != chave:  # a página já tinha saído do cache
+                self.carregar_pagina(itens, chave=chave[0], pagina=pagina)
+        self.lista.setCurrentRow(indice)
+        return True
 
     def descartar_livro(self, documento: str) -> None:
         """Esquece o que foi lido daquele livro. Chamado ao abrir outro."""
@@ -868,13 +911,15 @@ class PainelDeResultado(QWidget):
             return None
         return getattr(self.modelo.items[int(ancora.diagrama)], "board_rgb", None)
 
-    def carregar_avulsos(self, itens: Sequence[RecognizedDiagram]) -> None:
+    def carregar_avulsos(self, itens: Sequence[RecognizedDiagram]) -> bool:
         """Abre um recorte de área ou uma imagem local. **Vínculo `NONE`** (S-49).
 
         `NONE` é "não há nada para onde voltar": o que entrou não veio de página nenhuma, de item
         de fila nenhum e de linha de dataset nenhuma, então `Ctrl+S` grava amostra nova e virar a
-        página não pode restaurar coisa alguma por cima disto.
+        página não pode restaurar coisa alguma por cima disto. `False`: a pessoa ficou com o que estava aberto.
         """
+        if not self.pode_trocar():
+            return False
         self.lembrar_pagina()
         self.modelo.load(list(itens), binding=EditorBinding.NONE)
         self._repovoar_lista()
@@ -882,6 +927,7 @@ class PainelDeResultado(QWidget):
             self.lista.setCurrentRow(0)
         else:
             self._atualizar_tudo()
+        return True
 
     def carregar_item_de_revisao(self, item: Any, posicao: int) -> bool:
         """Abre um item da fila no editor, **já na casa suspeita** (S-22). `False` se a imagem sumiu.
@@ -898,6 +944,8 @@ class PainelDeResultado(QWidget):
         tabuleiro_rgb = read_board_image(item.board_image)
         if tabuleiro_rgb is None:
             QMessageBox.critical(self, "Fila de revisão", f"Miniatura não encontrada:\n{item.board_image}")
+            return False
+        if not self.pode_trocar():
             return False
 
         placement = str(item.fen).split(" ")[0]
@@ -945,6 +993,8 @@ class PainelDeResultado(QWidget):
         if tabuleiro_rgb is None:
             QMessageBox.critical(self, "Dataset", f"Imagem não encontrada:\n{caminho}")
             return False
+        if not self.pode_trocar():
+            return False
 
         lado = row.side_to_move if row.side_to_move in ("w", "b") else "w"
         self.lembrar_pagina()
@@ -976,6 +1026,7 @@ class PainelDeResultado(QWidget):
             binding=EditorBinding.SAMPLE,
             editing_sample=row.filename,
         )
+        self.modelo.mark_saved(0)  # a vez declarada é `manual`, e sem isto a amostra intacta contaria como por gravar
         self._repovoar_lista()
         self.lista.setCurrentRow(0)
         self.estado.emit(f"Editando amostra {row.filename} (Ctrl+S regrava o rótulo).{sobre_as_marcas}")
@@ -1195,8 +1246,10 @@ class PainelDeResultado(QWidget):
         indice = self.modelo.clamped_index()
         if placement != self.modelo.fen_at(indice):
             self.modelo.apply_placement(placement, indice)
+            self._edicao += 1
         if lado is not None and lado != self.modelo.side_at(indice):
             self.modelo.set_side(lado, indice)
+            self._edicao += 1
         self.historico.registrar(self._estado_de(indice))
         self._atualizar_tudo()
 
@@ -1325,6 +1378,7 @@ class PainelDeResultado(QWidget):
             return
         self.modelo.apply_placement(board_edit.EMPTY_PLACEMENT, self.modelo.clamped_index())
         self.historico.registrar(self._estado_de())
+        self._edicao += 1
         self._atualizar_tudo()
         self.estado.emit("Tabuleiro esvaziado. Ctrl+Z devolve a posição.")
 
@@ -1533,8 +1587,17 @@ class PainelDeResultado(QWidget):
 
     # -------------------------------------------------------------------------- gravação
 
+    def _gravacao_recusada(self) -> bool:
+        """A tranca vale para o comando, e não só para o botão: o menu e o `Ctrl+S` chegam por fora dele."""
+        if not (self._gravacao_trancada or not self.isEnabled()):
+            return False
+        self.estado.emit(MOTIVO_LEITURA_EM_CURSO if self._gravacao_trancada else MOTIVO_PAINEL_TRANCADO)
+        return True
+
     def salvar_atual(self) -> None:
         """Grava a posição corrigida. **O que "salvar" significa é decisão do modelo** (S-49)."""
+        if self._gravacao_recusada():
+            return
         if not self.modelo.items:
             self.estado.emit("Não há diagrama lido para salvar: leia uma página antes.")
             return
@@ -1550,6 +1613,8 @@ class PainelDeResultado(QWidget):
         Parar no primeiro erro deixaria metade da página gravada sem dizer quantos; seguir em
         silêncio esconderia a falha. O laço grava o que dá e a frase final diz os dois números.
         """
+        if self._gravacao_recusada():
+            return
         if not self.modelo.items:
             self.estado.emit("Não há diagrama lido para salvar: leia uma página antes.")
             return
@@ -1866,7 +1931,7 @@ class PainelDeResultado(QWidget):
         """Acende, apaga e **diz por quê** -- a regra da S-165, que achou treze botões cinzas."""
         for botao in (self.btn_salvar, self.btn_salvar_todos, self.btn_limpar, self.btn_aplicar, self.copiar):
             botao.setEnabled(not vazio)
-        if getattr(self, "_gravacao_trancada", False):
+        if self._gravacao_trancada:
             for botao in (self.btn_salvar, self.btn_salvar_todos):   # passo C2: lendo, não se grava
                 botao.setEnabled(False)
         self.campo_fen.setEnabled(not vazio)

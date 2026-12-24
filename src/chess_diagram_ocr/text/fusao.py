@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Literal
 
 from . import lexico as _lexico
@@ -336,6 +336,7 @@ _PROMOCAO_COM_FIGURINA = re.compile(r"^(?:\d+\.+)?(?:[a-h]x)?[a-h][18]=?[♔-♟
 _NUMERO_COM_RETICENCIA = re.compile(r"^(\(?\d+)\.{3}")
 _NUMERO_SEM_RETICENCIA = re.compile(r"^(\(?\d+)\.{1,2}(?!\.)")
 _SO_PONTOS = re.compile(r"^\.{1,3}$")
+_FECHA_NUMERO = ",;:!?)"
 _SO_SINAL = re.compile(r"^[!?+#]+$")
 _LANCE_TORTO = re.compile(r"^(?:[&€£¢§¥$@%©®]x?[a-h][1-8lI|]|[A-JM-PR-Zi-z]x?[a-h][1-8])$")
 
@@ -420,73 +421,164 @@ def fundir(
     `♘e1` em cima de `Gelfand` é o glifo errando.
     """
     g, t = glifo.split(), leitor.split()
-    confianca = _confiancas_por_token(confiancas_do_leitor, t, leitor)
+    linha = _LinhaAFundir(
+        g=g,
+        t=t,
+        existe=existe,
+        confianca=_confiancas_por_token(confiancas_do_leitor, t, leitor),
+        confiancas_do_glifo=confiancas_do_glifo,
+        bloqueados=bloqueados,
+        guarda_prosa_sem_par=guarda_prosa_sem_par,
+        regra=regra,
+        da_camada=da_camada,
+    )
     saida: list[Token] = []
-    menor_da_linha = min((c for c in confiancas_do_glifo if c is not None), default=None)
-
-    def do_glifo(i: int) -> float | None:
-        return confiancas_do_glifo[i] if i < len(confiancas_do_glifo) else None
-
     for i, j in alinhar_tokens(g, t):
-        bloqueado = _bloqueado(bloqueados, j)
         if i != -1 and j != -1:
-            if _numero_colado(g[i], t[j]) or (_SO_FIO.match(t[j]) and any(c.isalnum() for c in g[i])):
-                saida.append(Token(g[i], "glifo", g[i], do_glifo(i), t[j]))
-            elif NUMERO_DO_GLIFO_NAO_SE_COLA and g[i].isdigit() and saida and saida[-1].texto.isdigit() and t[j] == saida[-1].texto + g[i]:
-                saida[-1] = Token(t[j], "outro", saida[-1].texto + g[i], confianca.get(j), t[j])
-            elif regra == V3 and not bloqueado and not _FIGURINA.search(g[i]):
-                # Notação em letra e prosa: no scan, as duas são do outro leitor. Sem figurina, não há veto a pesar.
-                saida.append(Token(t[j], "outro", g[i], confianca.get(j), t[j]))
-            elif regra == V3 and not bloqueado and _palavra_veta(g[i], t[j], existe, da_camada):
-                if OUVINTE_DE_VETOS is not None:
-                    OUVINTE_DE_VETOS(g[i], t[j])
-                saida.append(Token(t[j], "outro", g[i], confianca.get(j), t[j]))
-            elif (
-                REGRA_4
-                and not bloqueado
-                and classe_do_token(g[i]) == PROSA
-                and classe_do_token(t[j]) == PROSA
-                and existe(g[i])
-                and not existe(t[j])
-            ):
-                # Regra 4 da S-721: divergem, e só a versão do glifo é palavra que existe.
-                saida.append(Token(g[i], "glifo", g[i], do_glifo(i), t[j]))
-            elif bloqueado or ((e_notacao(g[i]) or e_notacao(t[j])) and not _palavra_veta(g[i], t[j], existe, da_camada)):
-                token = _com_reticencia(_numero_partido(g[i], t[j]), t[j])
-                # O dígito que o glifo deixou solto antes do número (`1 7.♔xf3`) é absorvido aqui.
-                if token != g[i] and saida and saida[-1].texto.isdigit() and t[j].lstrip("(").startswith(saida[-1].texto):
-                    saida.pop()
-                # A palavra que o glifo colou no lance (`of2.exf6`), com o `of` já vindo do outro leitor. Só palavra:
-                # o `..` de `.. Hf5` também vem de lá, e tirá-lo de `...♕f5` deixaria um ponto solto.
-                anterior = saida[-1].texto if saida and saida[-1].origem == "outro" else ""
-                if anterior and any(c.isalpha() for c in anterior) and token.startswith(anterior) and e_notacao(token[len(anterior) :]):
-                    token = token[len(anterior) :]
-                saida.append(Token(token, "glifo", g[i], do_glifo(i), t[j]))
-            else:
-                if _FIGURINA.search(g[i]) and OUVINTE_DE_VETOS is not None:
-                    OUVINTE_DE_VETOS(g[i], t[j])
-                saida.append(Token(t[j], "outro", g[i], confianca.get(j), t[j]))
+            linha.com_par(i, j, saida)
         elif i != -1:
-            anterior = saida[-1].texto if saida else ""
-            if _SO_SINAL.match(g[i]) and anterior.endswith(g[i]):
-                # `ideal !` no glifo e `ideal!` no leitor: o sinal já veio.
-                continue
-            if RETICENCIA_DO_LEITOR and _SO_PONTOS.match(g[i]) and anterior.endswith("..."):
-                continue
-            if (
-                _FIGURINA.search(g[i])
-                # **Linha que o leitor leu vazia não tem o que oferecer**: lá ele não viu, e o glifo fica com o que é dele.
-                if regra == V3 and SEM_PAR_NA_V3_SO_FIGURINA and t
-                else (e_notacao(g[i]) or g[i].isdigit() or _ponto_da_reticencia(g[i], saida))
-            ):
-                saida.append(Token(g[i], "glifo", g[i], do_glifo(i)))
-            elif guarda_prosa_sem_par and (existe(g[i]) or not GUARDA_SO_O_QUE_EXISTE):
-                saida.append(Token(g[i], "glifo", g[i], menor_da_linha))
-        elif bloqueado or _SO_FIO.match(t[j]) or _e_lance_torto(t[j]):
-            continue
-        elif regra == V3 or not e_notacao(t[j]):
-            saida.append(Token(t[j], "outro", "", confianca.get(j)))
+            linha.so_o_glifo_viu(i, saida)
+        else:
+            linha.so_o_leitor_viu(j, saida)
     return saida
+
+
+@dataclass(frozen=True)
+class _LinhaAFundir:
+    """Os dois lados de uma linha e o que vale para ela inteira. Cada método resolve um passo do alinhamento em `saida`."""
+
+    g: Sequence[str]
+    t: Sequence[str]
+    existe: Callable[[str], bool]
+    confianca: dict[int, float]
+    confiancas_do_glifo: Sequence[float | None]
+    bloqueados: Sequence[bool]
+    guarda_prosa_sem_par: bool
+    regra: str
+    da_camada: bool
+
+    def com_par(self, i: int, j: int, saida: list[Token]) -> None:
+        g, t = self.g[i], self.t[j]
+        if _numero_colado(g, t) or (_SO_FIO.match(t) and any(c.isalnum() for c in g)):
+            saida.append(self._do_glifo(i, t))
+        elif pedacos := _pedacos_do_numero(g, t, saida):
+            del saida[-pedacos:]
+            saida.append(Token(t, "outro", t, self.confianca.get(j), t))
+        elif self._o_leitor_vence(g, t, _bloqueado(self.bloqueados, j)):
+            if OUVINTE_DE_VETOS is not None and _FIGURINA.search(g):
+                OUVINTE_DE_VETOS(g, t)
+            saida.append(Token(t, "outro", g, self.confianca.get(j), t))
+        elif not _bloqueado(self.bloqueados, j) and self._so_a_do_glifo_existe(g, t):
+            saida.append(self._do_glifo(i, t))
+        else:
+            saida.append(self._do_glifo(i, t, _notacao_inteira(g, t, saida)))
+
+    def so_o_glifo_viu(self, i: int, saida: list[Token]) -> None:
+        g = self.g[i]
+        if _ja_veio(g, saida[-1].texto if saida else ""):
+            return
+        if _continua_o_numero(g, saida):
+            saida[-1] = replace(saida[-1], do_glifo=saida[-1].do_glifo + g)
+            return
+        if self._fica_sem_par(g, saida):
+            saida.append(self._do_glifo(i))
+        elif self.guarda_prosa_sem_par and (self.existe(g) or not GUARDA_SO_O_QUE_EXISTE):
+            menor_da_linha = min((c for c in self.confiancas_do_glifo if c is not None), default=None)
+            saida.append(Token(g, "glifo", g, menor_da_linha))
+
+    def so_o_leitor_viu(self, j: int, saida: list[Token]) -> None:
+        t = self.t[j]
+        if _bloqueado(self.bloqueados, j) or _SO_FIO.match(t) or _e_lance_torto(t):
+            return
+        if self.regra == V3 or not e_notacao(t):
+            saida.append(Token(t, "outro", "", self.confianca.get(j)))
+
+    def _do_glifo(self, i: int, do_leitor: str = "", texto: str | None = None) -> Token:
+        confianca = self.confiancas_do_glifo[i] if i < len(self.confiancas_do_glifo) else None
+        return Token(self.g[i] if texto is None else texto, "glifo", self.g[i], confianca, do_leitor)
+
+    def _o_leitor_vence(self, g: str, t: str, bloqueado: bool) -> bool:
+        if bloqueado:
+            return False
+        veta = _palavra_veta(g, t, self.existe, self.da_camada)
+        # Notação em letra e prosa: no scan, as duas são do outro leitor. Sem figurina, não há veto a pesar.
+        if self.regra == V3 and (veta or not _FIGURINA.search(g)):
+            return True
+        if self._so_a_do_glifo_existe(g, t):
+            return False
+        return veta or not (e_notacao(g) or e_notacao(t))
+
+    def _so_a_do_glifo_existe(self, g: str, t: str) -> bool:
+        """Regra 4 da S-721: divergem, e só a versão do glifo é palavra que existe."""
+        return (
+            REGRA_4
+            and classe_do_token(g) == PROSA
+            and classe_do_token(t) == PROSA
+            and self.existe(g)
+            and not self.existe(t)
+        )
+
+    def _fica_sem_par(self, g: str, saida: Sequence[Token]) -> bool:
+        if _FIGURINA.search(g):
+            return True
+        # **Linha que o leitor leu vazia não tem o que oferecer**: lá ele não viu, e o glifo fica com o que é dele.
+        if self.regra == V3 and SEM_PAR_NA_V3_SO_FIGURINA and self.t:
+            return False
+        return e_notacao(g) or g.isdigit() or _ponto_da_reticencia(g, saida)
+
+
+def _pedacos_do_numero(do_glifo: str, do_leitor: str, saida: Sequence[Token]) -> int:
+    """Quantos dígitos soltos do fim de `saida` são o começo do número que o outro leitor leu inteiro: `1 9 7 2` e `1972`.
+
+    Só o dígito que ficou **sem par** é pedaço. O que o outro leitor também leu é outro número: `1 3` contra `1 13`.
+    """
+    if not NUMERO_DO_GLIFO_NAO_SE_COLA or not do_glifo.rstrip(_FECHA_NUMERO).isdigit():
+        return 0
+    junto = do_glifo
+    for quantos, token in enumerate(reversed(saida), start=1):
+        if not token.texto.isdigit() or token.do_leitor:
+            return 0
+        junto = token.texto + junto
+        if junto == do_leitor:
+            return quantos
+    return 0
+
+
+def _continua_o_numero(do_glifo: str, saida: Sequence[Token]) -> bool:
+    """O pedaço sem par do número que o outro leitor já escreveu inteiro no token de trás: o `7` de `20 7` e `207`."""
+    if not NUMERO_DO_GLIFO_NAO_SE_COLA or not saida or not do_glifo.rstrip(_FECHA_NUMERO).isdigit():
+        return False
+    anterior = saida[-1]
+    return (
+        anterior.origem == "outro"
+        and anterior.do_glifo.isdigit()
+        and anterior.texto.rstrip(_FECHA_NUMERO).isdigit()
+        and anterior.texto.startswith(anterior.do_glifo + do_glifo.rstrip(_FECHA_NUMERO))
+    )
+
+
+def _ja_veio(do_glifo: str, anterior: str) -> bool:
+    """`ideal !` no glifo e `ideal!` no leitor: o sinal já veio. O mesmo com os pontos depois de `6...`."""
+    if _SO_SINAL.match(do_glifo) and anterior.endswith(do_glifo):
+        return True
+    return RETICENCIA_DO_LEITOR and _SO_PONTOS.match(do_glifo) is not None and anterior.endswith("...")
+
+
+def _notacao_inteira(do_glifo: str, do_leitor: str, saida: list[Token]) -> str:
+    """A notação do glifo com o número e a reticência que só o outro leitor viu inteiros. Tira de `saida` o dígito solto que
+    ela absorve."""
+    token = _com_reticencia(_numero_partido(do_glifo, do_leitor), do_leitor)
+    # O dígito que o glifo deixou solto antes do número (`1 7.♔xf3`) é absorvido aqui. Solto é sem par: o `1` de
+    # `Diagrama 1`, que o outro leitor também leu, é do livro.
+    solto = saida[-1].texto if saida and not saida[-1].do_leitor else ""
+    if token != do_glifo and solto.isdigit() and do_leitor.lstrip("(").startswith(solto):
+        saida.pop()
+    # A palavra que o glifo colou no lance (`of2.exf6`), com o `of` já vindo do outro leitor. Só palavra:
+    # o `..` de `.. Hf5` também vem de lá, e tirá-lo de `...♕f5` deixaria um ponto solto. E só a que o glifo **não** leu à
+    # parte: em `cxd5 e exd5` ele leu o `e` e a captura, e a coluna é do lance.
+    anterior = saida[-1].texto if saida and saida[-1].origem == "outro" and not saida[-1].do_glifo else ""
+    resto = token.removeprefix(anterior)
+    return resto if resto != token and any(c.isalpha() for c in anterior) and e_notacao(resto) else token
 
 
 def _confiancas_por_token(confiancas: Sequence[float], tokens: Sequence[str], leitor: str) -> dict[int, float]:

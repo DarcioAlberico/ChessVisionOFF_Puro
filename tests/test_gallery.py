@@ -11,6 +11,7 @@ from pathlib import Path
 import chess
 import chess.pgn
 
+from chess_diagram_ocr.arquivo_do_dono import GravacaoRecusada
 from chess_diagram_ocr.gallery import (
     DiagramAnnotation,
     GaleriaDeOutroLivro,
@@ -219,6 +220,20 @@ class DonoDaGaleriaTests(unittest.TestCase):
         save_annotations(self.livro_a, conjunto, directory=self.galeria)
         with self.assertRaises(GaleriaDeOutroLivro):
             load_annotations(self.livro_b, directory=self.galeria)
+
+    def test_a_galeria_que_nao_le_nao_e_regravada_por_cima(self) -> None:
+        """Uma vírgula a mais no JSON abria a galeria vazia, e a primeira edição gravava o vazio por cima."""
+        caminho = annotations_path_for(self.livro_a, directory=self.galeria)
+        caminho.parent.mkdir()
+        estragado = b'{"version": 1, "diagrams": {"3.0": {"move_number": 12},}}'
+        caminho.write_bytes(estragado)
+
+        conjunto = load_annotations(self.livro_a, directory=self.galeria)
+        conjunto.set(5, 0, DiagramAnnotation(move_number=1))
+        with self.assertRaises(GravacaoRecusada) as recusa:
+            save_annotations(self.livro_a, conjunto, directory=self.galeria)
+        self.assertIn(caminho.name, str(recusa.exception))
+        self.assertEqual(estragado, caminho.read_bytes())
 
     def test_livro_que_mudou_de_pasta_continua_com_a_sua_galeria(self) -> None:
         """O dono gravado que não existe mais é o livro movido, e não um segundo livro."""

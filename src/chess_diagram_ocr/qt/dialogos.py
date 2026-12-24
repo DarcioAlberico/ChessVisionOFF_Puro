@@ -93,6 +93,7 @@ __all__ = [
     "perguntar_descarte",
     "perguntar_escopo",
     "perguntar_recusando",
+    "perguntar_substituir",
 ]
 
 
@@ -136,6 +137,17 @@ def perguntar_descarte(pai: QWidget | None, paginas: Sequence[int], *, livro: st
         QMessageBox.StandardButton.No,
     )
     return resposta == QMessageBox.StandardButton.Yes
+
+
+def perguntar_substituir(pai: QWidget | None, *, ao_fechar: bool = False) -> bool:
+    """Se o que está no editor, mudado à mão e não gravado, pode dar lugar a outra coisa.
+
+    Sem tela vale a regra de `perguntar_descarte`: o fechamento segue, e a troca não.
+    """
+    if not ha_quem_responda():
+        logger.warning("Mudança não gravada no editor e nenhuma tela para perguntar: %s.", "o fechamento segue" if ao_fechar else "ela fica")
+        return ao_fechar
+    return perguntar_recusando(pai, strings.DESCARTAR_EDICOES_TITULO, strings.frase_de_substituir(ao_fechar=ao_fechar))
 
 
 def perguntar_recusando(pai: QWidget | None, titulo: str, pergunta: str, *, aviso: bool = False) -> bool:

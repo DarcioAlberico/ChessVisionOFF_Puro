@@ -149,6 +149,27 @@ class ConsultaTests(unittest.TestCase):
         with self.base.open("rb") as fh:
             self.assertIsNone(_read_game_at(fh, 40))
 
+    def test_a_partida_aberta_pelo_offset_traz_o_FEN(self) -> None:
+        """Sem ele o estudo abre na posição inicial, e o primeiro lance da solução é ilegal ali."""
+        estudo = self.raiz / "estudos.pgn"
+        fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
+        estudo.write_text(f'[Event "E"]\n[White "Réti"]\n[SetUp "1"]\n[FEN "{fen}"]\n\n1. e4 *\n\n', encoding="utf-8")
+        partida = partida_em(estudo, 0)
+        assert partida is not None
+        self.assertEqual(fen, partida.setup_fen)
+        self.assertNotIn("FEN", partida.headers)
+
+    def test_o_comentario_que_quebra_a_linha_num_colchete_nao_corta_a_partida(self) -> None:
+        """`[%clk …]` no começo da linha é do comentário: o PGN exportado com relógio quebra em 80 colunas."""
+        comentada = self.raiz / "relogio.pgn"
+        comentada.write_text(
+            '[Event "E"]\n[White "A"]\n[Black "B"]\n\n1. e4 {no relógio\n[%clk 0:10:00]} e5 2. Nf3 *\n\n[Event "F"]\n\n1. d4 *\n',
+            encoding="utf-8",
+        )
+        partida = partida_em(comentada, 0)
+        assert partida is not None
+        self.assertEqual(3, len(list(partida.positions())))
+
     def test_o_indice_parcial_nao_fica_no_lugar_do_bom(self) -> None:
         self.assertEqual(list(self.raiz.glob("*.parcial")), [])
 

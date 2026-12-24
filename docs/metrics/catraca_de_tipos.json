@@ -32,7 +32,7 @@
   },
   "ui": {
    "type_ignore": 10,
-   "any": 46,
+   "any": 45,
    "except_exception": 10
   }
  }
