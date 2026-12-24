@@ -236,6 +236,7 @@ divisão, não o toolkit, que este documento descreve.
 | `livro_com_pgn.py` | *Carregar PGN do livro…*: o `.pgn` que vem com o PDF digital, ligado à janela (S-590 a S-595). |
 | `lote_de_diagramas.py` | O diálogo do lote de diagramas: as escolhas, a prévia, a pasta e a thread (S-544). |
 | `marcas.py` | Quais diagramas de um livro já têm amostra gravada, lido fora da thread da janela (F9-C2). |
+| `marcas_da_leitura.py` | As marcas impressas nos diagramas da página, lidas do recorte numa thread pelo detector e pelo modelo de marcas; a folha da aba Texto guarda o que os dois disseram juntos. |
 | `mesa_destacada.py` | A mesa numa janela própria, o editor e uma vista da folha, para quem tem dois monitores (S-646). |
 | `motor.py` | O painel do motor: a barra vertical ao lado do tabuleiro e as linhas candidatas (S-529). |
 | `painel_de_navegacao.py` | O painel de navegação da aba Texto: títulos, folhas, resultados e correções (S-654). |
@@ -250,6 +251,7 @@ divisão, não o toolkit, que este documento descreve.
 | `rolagem.py` | A aba que rola quando não cabe na tela (S-552). |
 | `rotulo.py` | O rótulo que encolhe em vez de empurrar a janela, e o separador de bloco (F9-C2). |
 | `tabuleiro_de_marcas.py` | O tabuleiro da conferência de importação e do Resultado: corrige peças e anota as marcas impressas. |
+| `treino_de_marcas.py` | *Treinar o modelo de marcas…*: congela as anotações novas no teste, treina um modelo novo numa thread, mede o novo, o instalado e o detector clássico na mesma régua (`medicao_de_marcas`), e só instala a pedido, com cópia do anterior. |
 | `trilho.py` | O trilho de páginas: uma miniatura por página, com estado, ao lado do visor (OCR_UI passo 17); o que cada uma diz é de `ui/trilho.py`. |
 | `vazio.py` | O estado vazio: título, frase e o botão que resolve, dentro do vazio (F9-C2). |
 | `correcao_no_livro.py` | A janela de «Corrigir em todas as folhas» (S-766): quem decide é `text/correcao_no_livro.py`, e aqui só se mostra a prévia. |
@@ -450,12 +452,22 @@ piorar um livro que já funciona:
 
 ## Threads
 
-**38** threads rodam fora da thread da interface, e todas voltam por **sinal** -- que é o
+**40** threads rodam fora da thread da interface, e todas voltam por **sinal** -- que é o
 `root.after` do lado que saiu: um `QThread` que tocasse widget direto derruba o processo sem
-exceção. Vinte e duas são operações longas e estão no `BusyRegistry`; as outras dezesseis são declaradas
+exceção. Vinte e três são operações longas e estão no `BusyRegistry`; as outras dezessete são declaradas
 em `ui/busy.py::FORA_DO_REGISTRO`, com o motivo de cada uma (S-112).
 
-**A última é a volta do R7 (2026-10-29, `qt/texto_leitura.py` desde a S-865).** *Trazer as correções da
+**A última é o treino do modelo de marcas (2026-11-22, `qt/treino_de_marcas.py`).** Congela as anotações
+novas no teste, treina um modelo novo, mede o novo, o instalado e o detector, e não grava nada no lugar do
+instalado: registra-se, com «Cancelar» entre lotes e `loses_work`, porque uma época em CPU passa de dez
+minutos e o que se perde é o progresso desde a última época terminada.
+
+**A anterior é a das marcas dos diagramas (2026-11-22, `qt/marcas_da_leitura.py`).** Quando a leitura dos
+diagramas da página chega à aba Texto, cada recorte passa pelo detector clássico e pelo modelo de marcas, e
+a folha guarda o que os dois disseram juntos, que vai com ela ao livro da suíte. São ~50 ms por diagrama e
+nada é gravado: fica declarada.
+
+**A anterior é a volta do R7 (2026-10-29, `qt/texto_leitura.py` desde a S-865).** *Trazer as correções da
 Revisão de texto* pergunta à suíte que folhas o revisor editou, e quando a importação do livro em
 mãos não serve a suíte importa de novo essas páginas, com OCR: registra-se, com «Cancelar» e sem
 `loses_work`, porque nada é gravado no caderno antes de a resposta chegar.
@@ -613,6 +625,7 @@ duplicado e uma linha para um arquivo que este repositório nunca teve.
 | `data/djvu_convertidos/` | o PDF de cada livro em DjVu já aberto (`djvu_io`). Descartável: apagado, o livro é convertido de novo na abertura seguinte | não — **sob demanda**: nasce ao abrir o primeiro DjVu |
 | `data/importacao/` | o andamento de cada pasta aberta em *Importar imagens*: um `.json` por pasta e origem, com o status e a leitura de cada imagem. O que um lote decidiu vale para os outros, pelo caminho inteiro da imagem | não — **sob demanda**: nasce ao abrir a primeira pasta |
 | `data/marcas/anotacoes.json` | **as marcas impressas nos diagramas**, anotadas à mão na conferência da importação e no Resultado: as de casa por nome da casa e os traços em unidades de casa, pelo SHA-256 da imagem (no Resultado, a do PNG da amostra, que só existe depois do Salvar). É o rótulo do dataset de marcas e fica fora do `labels.csv` de propósito: a marca não é peça. Sem entrada quer dizer que ninguém anotou, e não que a imagem não tem marca. Arquivo ilegível desliga a paleta e nunca é sobrescrito | não — **sob demanda**: nasce na primeira anotação |
+| `data/marcas/teste_congelado.json` | **o teste do modelo de marcas**: os diagramas reais anotados, cada um com a amostra, o SHA-256 dela e o gabarito das casas no dia em que entrou (`teste_de_marcas.py`). Só cresce, por `cvoff-marcas congelar`: o caso que já estava não muda quando a imagem é reanotada, e amostra trocada depois do congelamento é acusada na medição. `cvoff-marcas treinar` tira estas amostras do treino, e o modelo treina só com marca sintética | não — **sob demanda**: nasce no primeiro `cvoff-marcas congelar` |
 | `models/*.pt` | checkpoints, com semente, split e métrica gravados | não |
 | `PGN/<livro>.pgn` | as posições aceitas | não |
 | `PGN/<livro>.review.pgn` | as rejeitadas e as de baixa confiança, com o motivo | não |
