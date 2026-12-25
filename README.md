@@ -1193,6 +1193,7 @@ src/chess_diagram_ocr/
   games_db.py           leitura dos .pgn e a busca por nome e por posicao
   games_index.py        o indice sqlite da base, por nome e por posicao
   detector_de_marcas.py  acha as marcas de casa pela forma, sem modelo; sugere, e a pessoa confirma
+  detector_de_tracos.py  acha as setas, retas e molduras impressas pela geometria; sugere, e a pessoa confirma
   djvu_bzz.py           o decodificador BZZ, so para ler os nomes dentro do DIRM de um DjVu
   djvu_io.py            converte o livro em DjVu para um PDF guardado, e o resto do programa nem fica sabendo
   importacao_de_imagens.py  imagens de fora (relatorio do ChessMeridaOCR, pastas soltas) para o dataset, com conferencia

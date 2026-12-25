@@ -206,6 +206,25 @@ class GestosTests(unittest.TestCase):
         self.clicar(self.centro(E4))
         self.assertEqual(self.tabuleiro.sugestao_pendente(), {"d4": mc.X})
 
+    def test_o_traco_sugerido_aparece_e_aceitar_o_anota(self) -> None:
+        seta = mc.Traco(mc.SETA, (4.5, 6.5), (4.5, 1.5))
+        antes = self.tabuleiro.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
+        self.tabuleiro.definir_sugestao({}, (seta,))
+        depois = self.tabuleiro.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
+        self.assertNotEqual(antes, depois)
+        self.assertEqual(self.emitidas, [], "sugerir não é anotar")
+
+        self.tabuleiro.aceitar_sugestao()
+        self.assertEqual(self.tabuleiro.marcas().tracos, (seta,))
+        self.assertEqual(self.tabuleiro.tracos_pendentes(), ())
+        self.assertEqual(self.tabuleiro.posicao(), INICIAL, "traço não esvazia casa")
+
+    def test_o_traco_ja_anotado_a_mao_nao_e_sugerido_de_novo(self) -> None:
+        self.tabuleiro.definir_marcas(mc.MarcasDoDiagrama(tracos=(mc.Traco(mc.SETA, (4.5, 6.5), (4.5, 1.5)),)))
+        outra = mc.Traco(mc.SETA, (0.5, 6.5), (0.5, 1.5))
+        self.tabuleiro.definir_sugestao({}, (mc.Traco(mc.SETA, (4.5, 6.0), (4.5, 1.0)), outra))
+        self.assertEqual(self.tabuleiro.tracos_pendentes(), (outra,))
+
     # ------------------------------------------------------------------------- sem ferramenta
 
     def test_sem_ferramenta_e_o_tabuleiro_de_sempre(self) -> None:

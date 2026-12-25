@@ -77,6 +77,7 @@ class MarcasNaConferenciaTests(unittest.TestCase):
             modelo_de_marcas=modelo_de_marcas,
         )
         self.addCleanup(descartar, janela)
+        self.addCleanup(janela.aguardar)  # salvar abre a próxima imagem, que se lê numa thread
         return janela
 
     def abrir(self, janela: qt_imp.JanelaDeImportacao, pasta: Path) -> None:
@@ -233,6 +234,22 @@ class MarcasNaConferenciaTests(unittest.TestCase):
         relido = mc.ArquivoDeMarcas(self.arquivo)
         self.assertEqual(relido.marcas_de(mc.chave_da_imagem(raiz / "1.png")).casas, {"c5": mc.ESTRELA_PRETA})
 
+    def test_o_traco_sugerido_vai_a_tela_e_so_aceito_vai_ao_arquivo(self) -> None:
+        raiz = self.com_estrela()
+        seta = mc.Traco(mc.SETA, (4.5, 6.5), (4.5, 1.5))
+        with mock.patch.object(qt_imp.detector_de_marcas, "sugerir_marcas", lambda _t: mc.MarcasDoDiagrama()), \
+             mock.patch.object(qt_imp.detector_de_tracos, "sugerir_tracos", lambda _t: (seta,)):
+            self.abrir(self.janela, raiz)
+        self.assertIn("1 seta", self.janela.lbl_sugestao.text())
+        self.assertFalse(self.janela.btn_sugestao.isHidden(), "só com traço, o botão também aparece")
+        self.assertFalse(self.arquivo.exists())
+
+        self.janela.aceitar_sugestao()
+
+        relido = mc.ArquivoDeMarcas(self.arquivo)
+        self.assertEqual(relido.marcas_de(mc.chave_da_imagem(raiz / "1.png")).tracos, (seta,))
+        self.assertTrue(self.janela.btn_sugestao.isHidden())
+
     def test_a_sugestao_nao_muda_a_posicao_ate_aceitar(self) -> None:
         raiz = self.com_estrela()
         leituras = {"com-peca": "8/8/8/2P5/8/8/8/8"}
@@ -375,6 +392,7 @@ class ConferenciaTests(unittest.TestCase):
             diretorio_dos_lotes=self.dados / "importacao",
         )
         self.addCleanup(descartar, self.janela)
+        self.addCleanup(self.janela.aguardar)  # salvar abre a próxima imagem, que se lê numa thread
 
     def abrir(self, pasta: Path, origem: str) -> None:
         self.janela.combo_origem.setCurrentIndex([chave for chave, _ in qt_imp.ORIGENS].index(origem))

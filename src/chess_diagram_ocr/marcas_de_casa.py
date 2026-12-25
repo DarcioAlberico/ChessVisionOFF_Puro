@@ -105,6 +105,9 @@ PASSO_DA_GRADE = 0.5
 """O traço pousa em centros, meios de lado e cantos de casa: é onde os livros o começam e terminam,
 e sem isso a mesma seta anotada duas vezes teria duas geometrias."""
 
+FOLGA_DO_MESMO_TRACO = 1.0
+"""Até onde as pontas de dois traços podem diferir, em casas, e eles serem o mesmo traço impresso."""
+
 TOLERANCIA_DO_TRACO = 0.35
 """A que distância de um traço, em casas, o botão direito ainda o alcança."""
 
@@ -160,6 +163,17 @@ class Traco:
         (x0, y0), (x1, y1) = self.de, self.para
         cantos = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
         return min(_distancia_ao_segmento(ponto, cantos[i], cantos[(i + 1) % 4]) for i in range(4))
+
+    def quase_igual(self, outro: Traco) -> bool:
+        """Se os dois são o mesmo traço impresso, anotado um pouco diferente. Reta não tem sentido; seta tem."""
+        if self.tipo != outro.tipo:
+            return False
+
+        def perto(de: Ponto, para: Ponto) -> bool:
+            pares = ((self.de, de), (self.para, para))
+            return all(max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= FOLGA_DO_MESMO_TRACO for a, b in pares)
+
+        return perto(outro.de, outro.para) or (self.tipo == RETA and perto(outro.para, outro.de))
 
     def to_dict(self) -> dict[str, Any]:
         return {"tipo": self.tipo, "de": list(self.de), "para": list(self.para)}
