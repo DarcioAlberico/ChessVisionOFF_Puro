@@ -23,14 +23,20 @@ from __future__ import annotations
 
 import io
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 import chess
 from PIL import Image, ImageDraw, ImageFont
 
 from chess_diagram_ocr.config import BUNDLE_ROOT
-from chess_diagram_ocr.diagrama_svg import Cores, cores_padrao, lado_da_fen, tabuleiro_de
-from chess_diagram_ocr.ui.desenho_do_tabuleiro import reguas
+from chess_diagram_ocr.diagrama_svg import Cores, Seta, cor_da_seta, cores_padrao, lado_da_fen, tabuleiro_de
+from chess_diagram_ocr.ui.desenho_do_tabuleiro import (
+    LARGURA_DA_SETA,
+    LARGURA_DO_CIRCULO,
+    contorno_da_seta,
+    reguas,
+)
 from chess_diagram_ocr.ui.pecas import engrossar_traco
 
 logger = logging.getLogger(__name__)
@@ -76,6 +82,7 @@ def png_da_posicao(
     casa_px: int = CASA_PX,
     margem: int | None = None,
     engrossar: bool = False,
+    setas: Sequence[Seta] = (),
 ) -> bytes:
     """Os bytes PNG do diagrama. Mesma assinatura de `diagrama_svg.svg_da_posicao`, menos o `em`.
 
@@ -93,6 +100,7 @@ def png_da_posicao(
         casa_px=casa_px,
         margem=margem,
         engrossar=engrossar,
+        setas=setas,
     )
     saida = io.BytesIO()
     imagem.quantize(colors=CORES_DO_PNG).save(saida, format="PNG", optimize=True)
@@ -110,6 +118,7 @@ def imagem_da_posicao(
     casa_px: int = CASA_PX,
     margem: int | None = None,
     engrossar: bool = False,
+    setas: Sequence[Seta] = (),
 ) -> Image.Image:
     """A `Image` RGB do diagrama, para quem quer compor antes de gravar.
 
@@ -146,6 +155,8 @@ def imagem_da_posicao(
     for casa, peca in sorted(tabuleiro.piece_map().items()):
         pecas.colar(imagem, peca, _xy(casa, borda, virado, casa_px))
 
+    if setas:
+        _setas(imagem, setas, borda, virado, casa_px)
     if com_reguas:
         _reguas(desenho, borda, virado, paleta, casa_px)
     if lado:
@@ -219,6 +230,42 @@ def _fonte(tamanho: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         return ImageFont.load_default(size=tamanho)
     except (TypeError, OSError):  # pragma: no cover - Pillow sem a fonte embutida escalável
         return ImageFont.load_default()
+
+
+SUPERAMOSTRA = 4
+"""As setas são desenhadas numa máscara 4x maior e reduzidas: o `ImageDraw` não suaviza borda, e uma
+diagonal em degraus ao lado das peças suavizadas é o que se veria primeiro na página."""
+
+
+def _setas(imagem: Image.Image, setas: Sequence[Seta], margem: int, virado: bool, casa_px: int) -> None:
+    """As setas e as casas marcadas, com a geometria e as tintas do SVG, por cima das peças."""
+    n = SUPERAMOSTRA
+    lado = casa_px * n
+
+    def centro(casa: int) -> tuple[float, float]:
+        x, y = _xy(casa, margem, virado, casa_px)
+        return (x + casa_px / 2) * n, (y + casa_px / 2) * n
+
+    for origem, destino, cor in setas:
+        mascara = Image.new("L", (imagem.width * n, imagem.height * n), 0)
+        pincel = ImageDraw.Draw(mascara)
+        de = centro(origem)
+        seta = contorno_da_seta(de, centro(destino), lado)
+        if seta is None:
+            raio = lado / 2
+            pincel.ellipse(
+                (de[0] - raio, de[1] - raio, de[0] + raio, de[1] + raio),
+                outline=255,
+                width=max(n, round(lado * LARGURA_DO_CIRCULO)),
+            )
+        else:
+            espessura = max(n, round(lado * LARGURA_DA_SETA))
+            pincel.line((*seta.de, *seta.fim), fill=255, width=espessura)
+            meia = espessura / 2
+            for x, y in (seta.de, seta.fim):
+                pincel.ellipse((x - meia, y - meia, x + meia, y + meia), fill=255)
+            pincel.polygon(seta.ponta, fill=255)
+        imagem.paste(cor_da_seta(cor), (0, 0), mascara.resize(imagem.size, Image.Resampling.LANCZOS))
 
 
 def _reguas(

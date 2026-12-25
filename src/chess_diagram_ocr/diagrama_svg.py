@@ -44,18 +44,26 @@ Nada de Qt aqui, e nada de arquivo: quem grava é `epub.py`, ou quem chamar.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 import chess
 import chess.svg
 
 from chess_diagram_ocr.ui import tokens
-from chess_diagram_ocr.ui.desenho_do_tabuleiro import reguas
+from chess_diagram_ocr.ui.desenho_do_tabuleiro import (
+    LARGURA_DA_SETA,
+    LARGURA_DO_CIRCULO,
+    PAPEL_DE_SETA,
+    contorno_da_seta,
+    reguas,
+)
 
 __all__ = [
     "CASA",
     "DECLARACAO_XML",
+    "Seta",
+    "cor_da_seta",
     "LARGURA_PADRAO_EM",
     "MARGEM",
     "Cores",
@@ -100,6 +108,16 @@ RAIO_DO_LADO = 4.5
 DECLARACAO_XML = '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
 """O cabeçalho que um `.svg` **como arquivo** leva. Dentro do XHTML do EPUB o SVG é um elemento e a
 declaração não entra; dentro do `.docx` ele é uma parte do pacote, e o Word espera arquivo."""
+
+
+Seta = tuple[int, int, str]
+"""`(origem, destino, cor)` em índice de casa do `chess` (a1 = 0), como `chess.svg.Arrow`: origem igual
+a destino é a casa marcada (`[%csl]`), e a cor é uma das quatro do `[%cal]`."""
+
+
+def cor_da_seta(cor: str) -> str:
+    """A tinta da cor do `[%cal]`, da paleta de reserva. Desconhecida é verde, como na sala."""
+    return tokens.cor(PAPEL_DE_SETA.get(cor, tokens.SETA_VERDE))
 
 
 @dataclass(frozen=True)
@@ -155,7 +173,7 @@ def tabuleiro_de(fen_ou_placement: str) -> chess.BaseBoard:
         raise PosicaoInvalida(f"posição inválida: {placement!r} não é uma FEN nem um campo de peças ({erro})") from erro
 
 
-def descricao_da_posicao(fen_ou_placement: str, *, marca: str = "") -> str:
+def descricao_da_posicao(fen_ou_placement: str, *, marca: str = "", setas: Sequence[Seta] = ()) -> str:
     """A frase que descreve o diagrama: a marca, de quem é a vez, e a posição em FEN.
 
     É o `alt` da imagem no EPUB e o `descr` do desenho no DOCX. **`alt="Diagrama 1"` não descreve
@@ -163,11 +181,18 @@ def descricao_da_posicao(fen_ou_placement: str, *, marca: str = "") -> str:
     EPUB Accessibility 1.1 chama de alternativa não descritiva. A FEN, essa, é a posição inteira em
     trinta caracteres, e quem lê xadrez a lê; é também o que permite copiar o diagrama para um
     tabuleiro. A marca (`Diagrama 3`, `[Diagrama 3]`) continua na frente, porque ela **nunca
-    desaparece** (S-250).
+    desaparece** (S-250). As setas e as casas marcadas entram por extenso: são o que o autor
+    apontou no diagrama, e a FEN não as diz.
     """
     fen = " ".join(str(fen_ou_placement or "").split())
     vez = {"w": "As brancas jogam", "b": "As pretas jogam"}.get(lado_da_fen(fen), "")
     partes = [parte for parte in (str(marca).strip(), vez) if parte]
+    flechas = [f"{chess.square_name(de)}-{chess.square_name(para)}" for de, para, _cor in setas if de != para]
+    casas = [chess.square_name(de) for de, para, _cor in setas if de == para]
+    if flechas:
+        partes.append(f"Setas: {', '.join(flechas)}")
+    if casas:
+        partes.append(f"Casas marcadas: {', '.join(casas)}")
     return ". ".join([*partes, f"FEN: {fen}"])
 
 
@@ -192,8 +217,11 @@ def svg_da_posicao(
     cores: Cores | None = None,
     titulo: str = "",
     margem: int | None = None,
+    setas: Sequence[Seta] = (),
 ) -> str:
     """O diagrama daquela posição, como texto SVG bem formado.
+
+    `setas` são as setas e as casas marcadas do lance, desenhadas por cima das peças, como na sala.
 
     `lado_a_jogar` é `"w"`, `"b"`, `""` (sem plaqueta) ou `None` -- e `None` quer dizer "o que a FEN
     disser". `virado` põe as pretas embaixo, como `Estudo.invertido`, e a plaqueta desce com elas.
@@ -240,6 +268,7 @@ def svg_da_posicao(
         )
     _casas(raiz, margem, virado, paleta)
     _pecas(raiz, tabuleiro, margem, virado)
+    _setas(raiz, setas, margem, virado)
     if com_reguas:
         _reguas(raiz, margem, virado, paleta)
     if lado:
@@ -314,6 +343,52 @@ def _pecas(raiz: ET.Element, tabuleiro: chess.BaseBoard, margem: int, virado: bo
                 "transform": f"translate({margem + coluna * CASA},{margem + linha * CASA})",
             },
         )
+
+
+def _setas(raiz: ET.Element, setas: Sequence[Seta], margem: int, virado: bool) -> None:
+    """As anotações do autor, com a geometria de `desenho_do_tabuleiro.contorno_da_seta`."""
+
+    def centro(casa: int) -> tuple[float, float]:
+        coluna, linha = _posicao(casa, virado)
+        return margem + (coluna + 0.5) * CASA, margem + (linha + 0.5) * CASA
+
+    for origem, destino, cor in setas:
+        tinta = cor_da_seta(cor)
+        de = centro(origem)
+        casas = {"data-de": chess.square_name(origem), "data-para": chess.square_name(destino)}
+        seta = contorno_da_seta(de, centro(destino), CASA)
+        if seta is None:
+            espessura = CASA * LARGURA_DO_CIRCULO
+            ET.SubElement(
+                raiz,
+                "circle",
+                {
+                    "class": "casa-marcada",
+                    **casas,
+                    "cx": f"{de[0]:g}",
+                    "cy": f"{de[1]:g}",
+                    "r": f"{(CASA - espessura) / 2:g}",
+                    "fill": "none",
+                    "stroke": tinta,
+                    "stroke-width": f"{espessura:g}",
+                },
+            )
+            continue
+        grupo = ET.SubElement(raiz, "g", {"class": "seta", **casas})
+        ET.SubElement(
+            grupo,
+            "line",
+            {
+                "x1": f"{seta.de[0]:g}",
+                "y1": f"{seta.de[1]:g}",
+                "x2": f"{seta.fim[0]:g}",
+                "y2": f"{seta.fim[1]:g}",
+                "stroke": tinta,
+                "stroke-width": f"{CASA * LARGURA_DA_SETA:g}",
+                "stroke-linecap": "round",
+            },
+        )
+        ET.SubElement(grupo, "polygon", {"points": " ".join(f"{x:g},{y:g}" for x, y in seta.ponta), "fill": tinta})
 
 
 def _reguas(raiz: ET.Element, margem: int, virado: bool, paleta: Cores) -> None:

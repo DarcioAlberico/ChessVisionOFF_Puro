@@ -33,6 +33,7 @@ agora é `qt/tabuleiro.py`, `qt/tabuleiro_editavel.py` e `qt/tabuleiro_de_jogo.p
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from ..config import UNCERTAIN_SQUARE_THRESHOLD
@@ -45,8 +46,8 @@ __all__ = [
     "LARGURA_DA_SETA",
     "LARGURA_DO_CIRCULO",
     "PAPEL_DE_SETA",
-    "PONTA_DA_SETA",
     "UNICODE_PIECES",
+    "contorno_da_seta",
     "heatmap_color",
     "margem_de_coordenada",
     "reguas",
@@ -143,6 +144,41 @@ PONTA_DA_SETA = LARGURA_DA_SETA * FATOR_DA_PONTA
 
 LARGURA_DO_CIRCULO = 0.055
 """Espessura do anel da casa marcada, em fração da casa."""
+
+ABERTURA_DA_PONTA = 0.55
+"""A meia largura da base da ponta, em fração do comprimento dela."""
+
+Ponto = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class ContornoDaSeta:
+    """Uma seta do centro de uma casa ao de outra: a haste, e o triângulo da ponta."""
+
+    de: Ponto
+    fim: Ponto
+    """Onde a haste para: **antes** da ponta, senão a linha aparece através dela."""
+    ponta: tuple[Ponto, Ponto, Ponto]
+
+
+def contorno_da_seta(de: Ponto, para: Ponto, casa: float) -> ContornoDaSeta | None:
+    """A geometria da seta, na unidade de quem desenha. `None` quando os dois pontos coincidem.
+
+    Uma conta só para a sala de estudo (`qt/tabuleiro_de_jogo.py`) e para o que ela exporta
+    (`diagrama_svg.py`, `diagrama_png.py`): a seta do livro é a que a pessoa desenhou na tela.
+    """
+    dx, dy = para[0] - de[0], para[1] - de[1]
+    comprimento = math.hypot(dx, dy)
+    if comprimento <= 0:
+        return None
+    ux, uy = dx / comprimento, dy / comprimento
+    ponta = casa * PONTA_DA_SETA
+    fim = (para[0] - ux * ponta, para[1] - uy * ponta)
+    meia = ponta * ABERTURA_DA_PONTA
+    return ContornoDaSeta(
+        de, fim, (para, (fim[0] - uy * meia, fim[1] + ux * meia), (fim[0] + uy * meia, fim[1] - ux * meia))
+    )
+
 
 def heatmap_color(confidence: float, threshold: float = UNCERTAIN_SQUARE_THRESHOLD) -> str:
     """Cor da casa em função da confiança: amarelo no limiar, vermelho no chão.

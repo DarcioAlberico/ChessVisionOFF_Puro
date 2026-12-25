@@ -48,7 +48,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from chess_diagram_ocr.estudo import Estudo, no_em, texto_do_comentario
+import chess.pgn
+
+from chess_diagram_ocr.estudo import Estudo, no_em, setas_de, texto_do_comentario
 from chess_diagram_ocr.ui.estudo_lista import (
     ABRE,
     COMENTARIO,
@@ -112,6 +114,9 @@ class Paragrafo:
     numero: int = 0
     """O número de ordem do diagrama no estudo, a partir de 1. Zero nos parágrafos de texto."""
 
+    setas: tuple[tuple[int, int, str], ...] = ()
+    """As setas e casas marcadas do lance do diagrama (`[%cal]`/`[%csl]`), como `diagrama_svg.Seta`."""
+
 
 def titulo_do_estudo(estudo: Estudo) -> str:
     """O nome do capítulo: o endereço no livro, o cabeçalho da partida, ou "Estudo avulso".
@@ -168,7 +173,7 @@ def paragrafos(estudo: Estudo) -> tuple[Paragrafo, ...]:
     """O estudo inteiro, na ordem em que o livro o imprime."""
     montador = _Montador(estudo)
     montador.titulo()
-    montador.diagrama(estudo.raiz.board().fen())
+    montador.diagrama(estudo.raiz)
     raiz = texto_do_comentario(estudo.raiz.comment or "")
     if raiz:
         montador.comentario(raiz)
@@ -204,10 +209,19 @@ class _Montador:
     def titulo(self) -> None:
         self.saida.append(Paragrafo(TITULO, titulo_do_estudo(self.estudo)))
 
-    def diagrama(self, fen: str) -> None:
+    def diagrama(self, no: chess.pgn.GameNode) -> None:
+        """A posição daquele nó, com o que o autor apontou nela: é o que a sala mostra naquele lance."""
         self.fechar()
         self.diagramas += 1
-        self.saida.append(Paragrafo(DIAGRAMA, fen=fen, virado=self.estudo.invertido, numero=self.diagramas))
+        self.saida.append(
+            Paragrafo(
+                DIAGRAMA,
+                fen=no.board().fen(),
+                virado=self.estudo.invertido,
+                numero=self.diagramas,
+                setas=tuple((seta.tail, seta.head, seta.color) for seta in setas_de(no)),
+            )
+        )
 
     def comentario(self, texto: str) -> None:
         self.fechar()
@@ -266,7 +280,7 @@ class _Montador:
             no = no_em(self.estudo.jogo, trecho.caminho)
             if no is not None:
                 nivel = self.nivel
-                self.diagrama(no.board().fen())
+                self.diagrama(no)
                 # A variante continua no mesmo recuo depois do diagrama que ela pediu.
                 if trecho.nivel > 0:
                     self.tipo, self.nivel = VARIANTE, max(nivel, 1)
