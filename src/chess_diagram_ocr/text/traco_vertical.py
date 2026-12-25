@@ -80,6 +80,30 @@ ARQUIVOS = "abcdefgh"
 UM_EM_PALAVRA = True
 """A reversão de `um_em_palavra`."""
 
+ELES_COLADOS = True
+"""A reversão de `eles_colados`."""
+
+LIDO_POR_ELES = "uUH"
+"""O que o modelo responde para o `ll` colado pela serifa do pé."""
+
+ALTURA_DE_ELES = 1.3
+"""Em alturas-de-x. O menor `ll` medido tem 1,32; abaixo disto há `u` borrado (`sufficient`, no *Pachman*)."""
+
+PE_DE_ELES = 0.82
+"""Fração da largura com tinta no pé da caixa. O `ll` colado tem de 0,84 a 1,00; o `U`, que é curvo, de 0,55 a 0,79."""
+
+FAIXA_DO_PE = 0.12
+"""Que fração da altura, contada de baixo, é o pé."""
+
+LARGURA_DE_ELES = 1.3
+"""Em alturas-de-x. Os dois `l` medem de 0,86 a 1,24."""
+
+LARGURA_DO_VAO = 0.3
+"""Em alturas-de-x: até aqui, a caixa anterior é a letra vizinha, e não o fim da outra palavra."""
+
+METADE_ALTA = 0.9
+"""Altura mínima de cada metade, em alturas da caixa: no `th` e no `ti` a metade do `t` não chega lá."""
+
 ALTURA_DO_L = 1.15
 """Em alturas-de-x. O `l` tem a altura da haste; a serifa que o scan soltou do `s` (`parts1`) e a chamada de nota
 são baixas, e trocá-las por `l` seria trocar um erro por outro."""
@@ -228,6 +252,51 @@ def _pronome_no_comeco(palavra: list[str], inicio: int, por: Callable[[int, str]
         por(inicio, "I")
 
 
+def eles_colados(
+    lidos: Sequence[tuple[str, float]], caixas: Sequence[Caixa], binaria: np.ndarray, *, xh: float
+) -> list[tuple[str, float]]:
+    """`ll` no lugar do `u` que tem a altura da haste: `wiu`, `foUowing`, `stiH` (2026-12-25, *Excelling* e *Pachman*).
+
+    Os dois `l` colados pela serifa do pé, esticados para 32x32, são um `u`. **O tamanho desmente**: o `u` tem a altura de
+    x, e este tem a do `l`. O `U` de verdade também é alto, mas o pé dele é curvo e não enche a largura. A metade que
+    traz um vão sob o topo é um `i` com o pingo (`il`, `li`). O `H` só conta depois de minúscula: o pé dele também pode
+    encher a largura (`He`). O resultado fica numa caixa só, como a ligadura.
+    """
+    saida = list(lidos)
+    if not ELES_COLADOS or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+
+    from .colados import vale
+
+    for k, (char, prob) in enumerate(lidos):
+        caixa = caixas[k]
+        if char not in LIDO_POR_ELES or caixa.altura < ALTURA_DE_ELES * xh or caixa.largura > LARGURA_DE_ELES * xh:
+            continue
+        if char == "H" and not (k and lidos[k - 1][0].islower() and caixa.x1 - caixas[k - 1].x2 < LARGURA_DO_VAO * xh):
+            continue
+        tinta = caixa.recortar(binaria) > 0
+        pe = max(1, round(FAIXA_DO_PE * tinta.shape[0]))
+        if tinta[-pe:].any(axis=0).mean() < PE_DE_ELES:
+            continue
+        corte = vale(binaria, caixa)
+        if corte is None:
+            continue
+        metades = [np.asarray(lado.any(axis=1)) for lado in np.split(tinta, [corte - caixa.x1], axis=1)]
+        if all(_altura_da_tinta(linhas) >= METADE_ALTA * tinta.shape[0] for linhas in metades):
+            saida[k] = ("".join("i" if _tem_vao(linhas) else "l" for linhas in metades), prob)
+    return saida
+
+
+def _altura_da_tinta(linhas: np.ndarray) -> int:
+    cheias = np.flatnonzero(linhas)
+    return int(cheias[-1] - cheias[0] + 1) if cheias.size else 0
+
+
+def _tem_vao(linhas: np.ndarray) -> bool:
+    cheias = np.flatnonzero(linhas)
+    return not linhas[cheias[0] : cheias[-1] + 1].all()
+
+
 def um_em_palavra(
     lidos: Sequence[tuple[str, float]], caixas: Sequence[Caixa], lexico: frozenset[str] = frozenset(), *, xh: float
 ) -> list[tuple[str, float]]:
@@ -297,10 +366,18 @@ def _um_e_letra(trecho: Sequence[str], palavra: Sequence[str], k: int, lexico: f
 
 
 __all__ = [
+    "ALTURA_DE_ELES",
     "ALTURA_DO_L",
     "ALTURA_MINIMA",
+    "ELES_COLADOS",
+    "FAIXA_DO_PE",
+    "LARGURA_DE_ELES",
+    "LARGURA_DO_VAO",
+    "LIDO_POR_ELES",
     "LIGADO",
     "MARCAS",
+    "METADE_ALTA",
+    "PE_DE_ELES",
     "PROPORCAO_MAXIMA",
     "TRACOS_DE_VIRGULA",
     "UM_EM_PALAVRA",
@@ -308,6 +385,7 @@ __all__ = [
     "VIRGULA_DESCIDA_MINIMA",
     "corrigir",
     "e_traco_alto",
+    "eles_colados",
     "e_virgula_de_barra",
     "escolher_letra",
     "um_em_palavra",

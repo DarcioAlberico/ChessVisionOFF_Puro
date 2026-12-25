@@ -9,6 +9,7 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
+import numpy as np
 from glifo_sintetico import DE_X, I2C, _lidos, _linha, _matriz, _texto
 
 from chess_diagram_ocr.text import traco_vertical
@@ -92,6 +93,54 @@ class TracoVerticalTests(unittest.TestCase):
         caixas = [*caixas, Caixa(caixas[-1].x2 + 2, 78, caixas[-1].x2 + 6, 90)]
         lidos = traco_vertical.corrigir(_lidos(chars), _matriz(chars), caixas, I2C, frozenset(), escala=28.0)
         self.assertEqual(lidos[-1][0], "/")
+
+
+class ElesColadosTests(unittest.TestCase):
+    """O `ll` colado pelo pé, que o modelo lê `u`: `wiu`, `foUowing`. Medidas do *Excelling*: 21 x 31 px, altura-de-x 20."""
+
+    XH = 20.0
+
+    def _ler(
+        self, char: str, *, altura: int = 31, pe: tuple[int, int] = (0, 21), esquerda: int | None = None,
+        pingo: bool = False, antes: str = "i", vao: int = 2,
+    ) -> str:
+        """Duas hastes de `altura` ligadas no pé pelo trecho `pe`; `esquerda` encurta a primeira."""
+        x, base = 40, 60
+        binaria = np.zeros((80, 100), np.uint8)
+        binaria[base - (esquerda or altura) : base, x + 3 : x + 7] = 255
+        binaria[base - altura : base, x + 14 : x + 18] = 255
+        binaria[base - 3 : base, x + pe[0] : x + pe[1]] = 255
+        if pingo:
+            binaria[base - altura + 5 : base - altura + 9, x + 14 : x + 18] = 0
+        caixas = [Caixa(x - vao - 8, base - 20, x - vao, base), Caixa(x, base - altura, x + 21, base)]
+        lidos = traco_vertical.eles_colados([(antes, 0.9), (char, 0.9)], caixas, binaria, xh=self.XH)
+        return lidos[1][0]
+
+    def test_o_u_da_altura_da_haste_e_ll(self) -> None:
+        for char in "uUH":
+            with self.subTest(char):
+                self.assertEqual("ll", self._ler(char))
+
+    def test_o_defeito_volta_com_a_chave_desligada(self) -> None:
+        with mock.patch.object(traco_vertical, "ELES_COLADOS", False):
+            self.assertEqual("u", self._ler("u"))
+
+    def test_o_u_da_altura_de_x_fica(self) -> None:
+        self.assertEqual("u", self._ler("u", altura=20))
+        self.assertEqual("u", self._ler("u", altura=24))
+
+    def test_o_u_maiusculo_de_pe_curvo_fica(self) -> None:
+        self.assertEqual("U", self._ler("U", pe=(3, 18)))
+
+    def test_a_metade_baixa_nao_e_l(self) -> None:
+        self.assertEqual("U", self._ler("U", esquerda=23))
+
+    def test_a_metade_com_pingo_e_i(self) -> None:
+        self.assertEqual("li", self._ler("u", pingo=True))
+
+    def test_o_h_so_depois_de_minuscula_da_mesma_palavra(self) -> None:
+        self.assertEqual("H", self._ler("H", antes="W"))
+        self.assertEqual("H", self._ler("H", vao=12))
 
 
 class UmEmPalavraTests(unittest.TestCase):
