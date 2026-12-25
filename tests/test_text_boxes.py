@@ -438,6 +438,36 @@ class SerifaSoltaTests(unittest.TestCase):
         aspa = Caixa(101, 50, 106, 56)
         self.assertEqual([self.S, aspa], self._unir(self.S, aspa))
 
+    def test_a_serifa_de_cima_volta_para_o_s(self) -> None:
+        # `s1hould` e `pos1ition` (2026-12-25): 6 x 5 px, no topo e na metade direita.
+        self.assertEqual([self.S], self._unir(self.S, Caixa(107, 50, 113, 55)))
+
+    def test_a_bola_do_c_passa_um_pixel_da_borda(self) -> None:
+        self.assertEqual([Caixa(100, 50, 115, 69)], self._unir(self.S, Caixa(109, 50, 115, 55)))
+
+    def test_a_serifa_de_cima_solta_volta_com_a_constante_desligada(self) -> None:
+        serifa = Caixa(107, 50, 113, 55)
+        with mock.patch.object(boxes, "SERIFA_DE_CIMA", False):
+            self.assertEqual([self.S, serifa], self._unir(self.S, serifa))
+
+    def test_as_duas_serifas_voltam_para_o_mesmo_s(self) -> None:
+        cima, pe = Caixa(107, 50, 113, 55), Caixa(99, 63, 107, 71)
+        self.assertEqual([Caixa(99, 50, 114, 71)], unir_serifas([*self.VIZINHAS, self.S, cima, pe], escala=27)[4:])
+
+    def test_o_pingo_sobre_duas_letras_coladas_fica(self) -> None:
+        # `Partie`: o `ie` é uma caixa só, da altura do pingo, e a largura (0,94) o denuncia.
+        colada, pingo = Caixa(100, 50, 119, 70), Caixa(111, 50, 115, 55)
+        self.assertEqual([colada, pingo], self._unir(colada, pingo))
+
+    def test_o_apostrofo_acima_da_letra_fica(self) -> None:
+        apostrofo = Caixa(108, 42, 112, 49)
+        self.assertEqual([self.S, apostrofo], self._unir(self.S, apostrofo))
+
+    def test_o_pedaco_depois_da_letra_fica(self) -> None:
+        # O ponto de cima do `:` começa na altura do topo da letra, mas fora do retângulo dela.
+        ponto = Caixa(117, 50, 122, 55)
+        self.assertEqual([self.S, ponto], self._unir(self.S, ponto))
+
     def test_a_virgula_que_desce_da_linha_fica(self) -> None:
         virgula = Caixa(101, 64, 106, 76)
         self.assertEqual([self.S, virgula], self._unir(self.S, virgula))
