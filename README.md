@@ -698,6 +698,8 @@ naquele diagrama de novo.
 - **promover, rebaixar e apagar variante** (S-275), com `Ctrl+Z` no lugar em que o foco estiver;
 - **anotacao por lance**: comentario, simbolo (`!`, `?!`, `+-`) e setas desenhadas com o botao
   direito -- `Shift` vermelho, `Alt` azul, `Ctrl` amarelo (S-277 a S-279);
+- **as setas vao ao livro**: as setas e as casas marcadas do lance saem desenhadas no diagrama do EPUB,
+  do DOCX e da folha impressa -- no diagrama inicial e nos pedidos com `[%D]`
 - **o estudo do livro fica em `data/estudos/<livro>.pgn`** (S-271), um PGN com uma partida por
   diagrama e com `SourcePDF`, `Page` e `Diagram` nos headers. E PGN de verdade: abre no ChessBase e
   no Scid como base de partidas. A pasta fica fora do git.

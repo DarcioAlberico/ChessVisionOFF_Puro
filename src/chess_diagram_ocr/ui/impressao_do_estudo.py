@@ -95,6 +95,7 @@ class Bloco:
     fen: str = ""
     virado: bool = False
     numero: int = 0
+    setas: tuple[tuple[int, int, str], ...] = ()
 
     com_o_proximo: bool = False
     """Este bloco **não** pode ser o último da página: o que vem depois é dele. Ver as regras 1 e
@@ -145,6 +146,7 @@ def blocos_do_estudo(estudo: Estudo) -> tuple[Bloco, ...]:
                 fen=paragrafo.fen,
                 virado=paragrafo.virado,
                 numero=paragrafo.numero,
+                setas=paragrafo.setas,
                 com_o_proximo=proximo is not None
                 and (proximo.tipo == DIAGRAMA or paragrafo.tipo == TITULO),
             )

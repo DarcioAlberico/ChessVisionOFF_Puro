@@ -433,9 +433,13 @@ def _estudo(doc: Documento, estudo: Estudo, indice: int, largura_cm: float, *, c
             doc.texto(TITULO, paragrafo.texto)
         elif tipo == estudo_paragrafos.DIAGRAMA:
             nome = f"estudo_{indice:03d}_diagrama_{paragrafo.numero:02d}"
-            alt = diagrama_svg.descricao_da_posicao(paragrafo.fen, marca=f"Diagrama {paragrafo.numero}")
-            png = diagrama_png.png_da_posicao(paragrafo.fen, virado=paragrafo.virado)
-            svg = _svg_de_arquivo(paragrafo.fen, virado=paragrafo.virado, largura_cm=largura_cm, titulo=alt)
+            alt = diagrama_svg.descricao_da_posicao(
+                paragrafo.fen, marca=f"Diagrama {paragrafo.numero}", setas=paragrafo.setas
+            )
+            png = diagrama_png.png_da_posicao(paragrafo.fen, virado=paragrafo.virado, setas=paragrafo.setas)
+            svg = _svg_de_arquivo(
+                paragrafo.fen, virado=paragrafo.virado, largura_cm=largura_cm, titulo=alt, setas=paragrafo.setas
+            )
             doc.figura(
                 nome,
                 png,
@@ -633,7 +637,9 @@ def _diagrama_do_texto(
     return 1
 
 
-def _svg_de_arquivo(fen: str, *, virado: bool = False, largura_cm: float, titulo: str = "") -> bytes:
+def _svg_de_arquivo(
+    fen: str, *, virado: bool = False, largura_cm: float, titulo: str = "", setas: Sequence[diagrama_svg.Seta] = ()
+) -> bytes:
     """O SVG **como parte do pacote**, e não como elemento de um XHTML.
 
     Duas diferenças, as duas do lado de fora do desenho: a declaração `<?xml?>` na frente, que é o
@@ -643,7 +649,7 @@ def _svg_de_arquivo(fen: str, *, virado: bool = False, largura_cm: float, titulo
     arquivo é o que os outros programas leem.
     """
     return diagrama_svg.svg_da_posicao(
-        fen, virado=virado, largura_em=largura_cm, unidade="cm", declaracao=True, titulo=titulo
+        fen, virado=virado, largura_em=largura_cm, unidade="cm", declaracao=True, titulo=titulo, setas=setas
     ).encode("utf-8")
 
 
