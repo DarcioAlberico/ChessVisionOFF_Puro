@@ -94,6 +94,40 @@ class TracoVerticalTests(unittest.TestCase):
         self.assertEqual(lidos[-1][0], "/")
 
 
+class UmEmPalavraTests(unittest.TestCase):
+    """O `1` dentro de palavra de prosa é `l`, também na palavra que o dicionário não conhece."""
+
+    LEXICO = frozenset({"play", "well", "diagram", "with", "puli"})
+
+    def _ler(self, palavra: list[str], altura_do_um: int = 27) -> str:
+        chars, caixas = _linha([(c, 8, altura_do_um if c == "1" else 20) for c in palavra])
+        return _texto(traco_vertical.um_em_palavra(_lidos(chars), caixas, self.LEXICO, xh=20.0))
+
+    def test_no_meio_da_palavra_e_l(self) -> None:
+        for lido, certo in (("p1ay", "play"), ("mog1idikeit", "moglidikeit"), ("we11", "well"), ("pul1", "pull"), ("wel1-oi1ed", "well-oiled")):
+            with self.subTest(lido):
+                self.assertEqual(self._ler(list(lido)), certo)
+
+    def test_depois_da_ligadura(self) -> None:
+        self.assertEqual(self._ler(["fi", "1", "e"]), "file")
+
+    def test_so_o_i_faz_palavra(self) -> None:
+        self.assertEqual(self._ler(list("w1th")), "with")
+
+    def test_o_algarismo_de_verdade_fica(self) -> None:
+        for lido in ("Rad1", "Rxf1", "bxa1", "Rfd1ch", "bxa1D", "1st", "1er", "1ste", "diagram1", "a1xa7", "♖axd1", "QKt1", "a1xb1", "f1le1", "b1lc1", "ab11"):
+            with self.subTest(lido):
+                self.assertEqual(self._ler(list(lido)), lido)
+
+    def test_a_marca_baixa_nao_e_haste(self) -> None:
+        """A serifa solta do `s` é lida `1` e não tem altura de `l`."""
+        self.assertEqual(self._ler(list("s1hould"), altura_do_um=19), "s1hould")
+
+    def test_o_defeito_volta_com_a_constante_desligada(self) -> None:
+        with mock.patch.object(traco_vertical, "UM_EM_PALAVRA", False):
+            self.assertEqual(self._ler(list("p1ay")), "p1ay")
+
+
 class LimiaresDoTracoTests(unittest.TestCase):
     """Cada limiar preso dos dois lados, em caixa de verdade: altura-de-x 20, das letras `aen`."""
 

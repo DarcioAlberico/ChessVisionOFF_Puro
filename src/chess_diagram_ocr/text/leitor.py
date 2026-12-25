@@ -676,6 +676,8 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
         lidos = _dicionario.corrigir(lidos, probs, grupo, i2c, lexico)
     # Daqui em diante `probs` não casa mais com as caixas: duas delas podem virar uma.
     caixas, lidos = _ligadura.corrigir(lidos, grupo)  # `fi1rst` (S-733)
+    if lexico:
+        lidos = _traco_vertical.um_em_palavra(lidos, caixas, lexico, xh=xh)  # `p1ay`, `Mõg1idikeit`
     if classificacao.marca_fina:
         caixas, lidos = _marca_fina.aspas(lidos, caixas)  # `(tail`, `rook''` (S-734)
     lidos = _fronteira.corrigir(lidos, caixas, classificacao.binaria, lexico, sem_nomes, xh=xh)  # `ofthe` (S-732)

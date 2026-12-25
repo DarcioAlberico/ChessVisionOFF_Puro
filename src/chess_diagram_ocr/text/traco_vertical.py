@@ -35,18 +35,20 @@ ela olha: um traço que tem meia altura de letra e desce abaixo da linha de base
 
 ## O que este módulo não faz
 
-Não decide `l` contra `1` em caixa que o modelo **já leu** como `l` ou `1`: isso é do dicionário
-(S-508). E não mexe em caixa alta que o modelo leu como `i`, `!`, `:`, `;`, `(` ou `/`: todas têm a
+Em `corrigir`, não decide `l` contra `1` em caixa que o modelo **já leu** como `l` ou `1`: isso é do
+dicionário (S-508), e o que ele não alcança é de `um_em_palavra`, que roda depois dele. E não mexe em caixa alta que o modelo leu como `i`, `!`, `:`, `;`, `(` ou `/`: todas têm a
 mesma geometria, e nenhuma é erro de marca fina.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 
 import numpy as np
 
 from . import caixa_alta as _caixa_alta
+from .boxes import Caixa
 from .palavras_curtas import conhecida_ou_curta
 
 LIGADO = True
@@ -74,6 +76,25 @@ VIRGULA_DESCIDA_MINIMA = 0.35
 """Fração da altura da caixa abaixo da linha de base. A vírgula passa de 0,5 quando é a barra."""
 
 ARQUIVOS = "abcdefgh"
+
+UM_EM_PALAVRA = True
+"""A reversão de `um_em_palavra`."""
+
+ALTURA_DO_L = 1.15
+"""Em alturas-de-x. O `l` tem a altura da haste; a serifa que o scan soltou do `s` (`parts1`) e a chamada de nota
+são baixas, e trocá-las por `l` seria trocar um erro por outro."""
+
+MIN_DEPOIS_DO_UM = 4
+"""Letras que o `1` inicial pede depois de si, fora do léxico: `1st`, `1er` e `1ste` são ordinais."""
+
+_CASA = re.compile(r"[A-Z]?[a-h]?[xX]?[a-h]")
+"""O que vem antes do `1` num lance: `Rad1`, `Txf1`, `bxa1`."""
+
+_DEPOIS_DA_CASA = re.compile(r"[A-Z]?|ch|sch|dis|mate?|ep")
+"""O que pode vir depois da casa sem que ela deixe de ser casa: `Rd1ch`, `bxa1D`."""
+
+_DUAS_CASAS = re.compile(r"[A-Z]?[a-h]1[lIxX1]?[a-h]1[A-Z]?")
+"""A notação longa, com o hífen lido como traço: `a1xb1`, e `f1le1` por `f1-e1` (o *Capablanca*)."""
 
 
 def e_traco_alto(altura: float, largura: float, xh: float) -> bool:
@@ -207,16 +228,87 @@ def _pronome_no_comeco(palavra: list[str], inicio: int, por: Callable[[int, str]
         por(inicio, "I")
 
 
+def um_em_palavra(
+    lidos: Sequence[tuple[str, float]], caixas: Sequence[Caixa], lexico: frozenset[str] = frozenset(), *, xh: float
+) -> list[tuple[str, float]]:
+    """`l` (ou `i`) no lugar do `1` que está dentro de uma palavra: `p1ay`, `fi1e`, `Mõg1idikeit`.
+
+    O dicionário só troca quando a palavra **inteira** passa a existir, e por isso não alcança a que tem outro erro,
+    a que tem ligadura e a que não está no léxico (2026-12-25: 361 palavras em 96 folhas de 14 livros). Aqui a prova é
+    outra: palavra de prosa não tem algarismo no meio. Ficam de fora o lance (`Rad1`, `Rd1ch`), o ordinal (`1st`),
+    o número colado a uma palavra que já existe (`Diagram1`) e a caixa baixa, que não é haste (`ALTURA_DO_L`).
+
+    Roda depois da ligadura, que conta com o `1` de `fi1rst`. As probabilidades já não casam com as caixas ali, e a
+    confiança devolvida é `1 - p(1)`: o máximo que o modelo podia dar à outra leitura.
+    """
+    saida = list(lidos)
+    if not UM_EM_PALAVRA or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+
+    from .dicionario import palavras
+
+    for inicio, fim in palavras(caixas, lidos):
+        for de, ate in _trechos_de_letra([c for c, _ in lidos[inicio:fim]]):
+            trecho = [c for c, _ in lidos[inicio + de : inicio + ate]]
+            uns = [k for k, c in enumerate(trecho) if c == "1"]
+            if not uns or any(_e_casa(trecho, k) for k in uns) or _DUAS_CASAS.fullmatch("".join(trecho)):
+                continue
+            if len("".join(trecho).replace("1", "")) < 3 and not conhecida_ou_curta("".join(trecho).replace("1", "l"), lexico):
+                continue  # `we11` é `well`; duas letras soltas com um número, não se sabe
+            uns = [k for k in uns if float(caixas[inicio + de + k].altura) / xh >= ALTURA_DO_L]
+            palavra = ["l" if k in uns else c for k, c in enumerate(trecho)]
+            for k in uns:
+                if _um_e_letra(trecho, palavra, k, lexico):
+                    # Na ponta é `l`: `pul1` saía `puli`, que o léxico também conhece.
+                    palavra[k] = _l_ou_i(palavra, k, lexico) if k < len(trecho) - 1 else "l"
+                    saida[inicio + de + k] = (palavra[k], 1.0 - lidos[inicio + de + k][1])
+    return saida
+
+
+def _trechos_de_letra(palavra: Sequence[str]) -> list[tuple[int, int]]:
+    """Os trechos só de letras e `1`, com duas minúsculas, que não encostam em algarismo nem figurina."""
+    trechos: list[tuple[int, int]] = []
+    de = 0
+    for k in range(len(palavra) + 1):
+        if k < len(palavra) and (palavra[k] == "1" or palavra[k].isalpha()):
+            continue
+        vizinhos = "".join(palavra[j] for j in (de - 1, k) if 0 <= j < len(palavra))
+        letras = "".join(palavra[de:k]).replace("1", "")
+        if sum(c.islower() for c in letras) >= 2:
+            if not any(c.isdigit() or c in "♔♕♖♗♘♙♚♛♜♝♞♟" for c in vizinhos):
+                trechos.append((de, k))
+        de = k + 1
+    return trechos
+
+
+def _e_casa(trecho: Sequence[str], k: int) -> bool:
+    return bool(_CASA.fullmatch("".join(trecho[:k])) and _DEPOIS_DA_CASA.fullmatch("".join(trecho[k + 1 :])))
+
+
+def _um_e_letra(trecho: Sequence[str], palavra: Sequence[str], k: int, lexico: frozenset[str]) -> bool:
+    """O `1` no meio é letra sempre; na ponta, só se o que sobra sem ele não explica o algarismo."""
+    if 0 < k < len(trecho) - 1:
+        return True
+    if any(conhecida_ou_curta("".join([*palavra[:k], c, *palavra[k + 1 :]]), lexico) for c in "li"):
+        return True
+    if k == 0:
+        return len("".join(trecho[1:])) >= MIN_DEPOIS_DO_UM
+    return not conhecida_ou_curta("".join(palavra[:k]), lexico)
+
+
 __all__ = [
+    "ALTURA_DO_L",
     "ALTURA_MINIMA",
     "LIGADO",
     "MARCAS",
     "PROPORCAO_MAXIMA",
     "TRACOS_DE_VIRGULA",
+    "UM_EM_PALAVRA",
     "VIRGULA_ALTURA_MAXIMA",
     "VIRGULA_DESCIDA_MINIMA",
     "corrigir",
     "e_traco_alto",
     "e_virgula_de_barra",
     "escolher_letra",
+    "um_em_palavra",
 ]
