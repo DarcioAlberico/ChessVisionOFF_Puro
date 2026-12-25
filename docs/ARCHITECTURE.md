@@ -170,6 +170,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `dado_corrigido.py` | A correção humana como dado, sem contaminar nada (S-762). |
 | `degradacao.py` | Escaneamento simulado de uma folha digital, sem mexer na geometria (S-704). |
 | `espacado.py` | O texto espaçado (*gesperrt*), que é ênfase e não são letras soltas (S-744). |
+| `figurina_em_palavra.py` | As letras coladas que saíam figurina dentro de palavra: `s♔warz` por `schwarz`, `♔ith` por `with`. |
 | `fronteira.py` | O espaço que o vão entre as caixas não mostra, e o léxico como árbitro dele (S-732). |
 | `ligadura.py` | A ligadura sem o `1` a mais (S-733): `first` saía `fi1rst`, `flee` saía `f1ee`, e `This`, `TThis`. |
 | `lingua.py` | A língua do livro: detectada pelas palavras funcionais das primeiras folhas lidas, e a escolhida à mão vence (S-723). |

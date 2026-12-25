@@ -185,6 +185,7 @@ from . import dicionario as _dicionario
 from . import empilhados as _empilhados
 from . import espacado as _espacado
 from . import faixas as _faixas_mod
+from . import figurina_em_palavra as _figurina
 from . import fronteira as _fronteira
 from . import fusao as _fusao
 from . import gigantes as _gigantes
@@ -668,9 +669,9 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
         lidos = _caixa_alta.coerente(lidos, probs, grupo, i2c, sem_nomes)  # `DEFEsA`, versalete (S-731)
     xh = _caixa_alta.x_height_da_linha([c.altura for c in grupo], [c for c, _ in lidos], escala=escala)
     lidos = _acento.corrigir(lidos, probs, grupo, i2c, lexico)  # `näo` (S-735)
-    lidos = _colados.por_lexico(  # `tums`, `acmal` (S-732)
-        lidos, grupo, classificacao.binaria, lexico, sem_nomes, _pedacos_de(classificacao.cinza, classificacao.classificador), xh=xh
-    )
+    ler_pedacos = _pedacos_de(classificacao.cinza, classificacao.classificador)
+    lidos = _figurina.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `s♔warz`, `♔is`
+    lidos = _colados.por_lexico(lidos, grupo, classificacao.binaria, lexico, sem_nomes, ler_pedacos, xh=xh)  # `tums` (S-732)
     if lexico:
         # **Por último entre as correções da imagem**: as de geometria mudam a palavra que o dicionário vai julgar.
         lidos = _dicionario.corrigir(lidos, probs, grupo, i2c, lexico)
