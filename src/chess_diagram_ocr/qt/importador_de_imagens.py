@@ -43,7 +43,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from chess_diagram_ocr import detector_de_marcas
+from chess_diagram_ocr import detector_de_marcas, detector_de_tracos
 from chess_diagram_ocr import importacao_de_imagens as imp
 from chess_diagram_ocr import marcas_de_casa as mc
 from chess_diagram_ocr import opiniao_das_marcas as om
@@ -61,6 +61,8 @@ from chess_diagram_ocr.ui.busy import BusyRegistry, BusyToken
 from chess_diagram_ocr.ui.legality import illegal_save_question
 
 logger = logging.getLogger(__name__)
+
+NOME_DA_LEITURA = "importacao-leitura"
 
 __all__ = ["FILTROS", "ORIGENS", "JanelaDeImportacao"]
 
@@ -137,7 +139,7 @@ class JanelaDeImportacao(QDialog):
     """Interno: posição, recorte, qual recorte, campo de peças lido. Vem da thread de leitura."""
 
     _sugestao_pronta = pyqtSignal(int, object)
-    """Interno: posição e as casas que o detector de marcas sugere. Vem da thread de leitura."""
+    """Interno: posição e a `Opiniao` com as marcas e os traços sugeridos. Vem da thread de leitura."""
 
     _leitura_falhou = pyqtSignal(int, str)
     _lote_andou = pyqtSignal(int, int, int)
@@ -603,14 +605,14 @@ class JanelaDeImportacao(QDialog):
     def _descrever_marcas(self) -> None:
         frase = mc.descrever(self.tabuleiro.marcas())
         self.lbl_marcas.setText(f"Marcas: {frase}" if frase else "")
-        pendente = self.tabuleiro.sugestao_pendente()
-        sugerida = mc.descrever(mc.MarcasDoDiagrama(casas=pendente))
+        pendente, tracos = self.tabuleiro.sugestao_pendente(), self.tabuleiro.tracos_pendentes()
+        sugerida = mc.descrever(mc.MarcasDoDiagrama(casas=pendente, tracos=tracos))
         texto = f"Sugestão, ainda não anotada: {sugerida}" if sugerida else ""
         discordancia = om.descrever_discordancias(self._opiniao, pendente)
         if discordancia:
             texto += f"\nO modelo e o detector discordam; confira: {discordancia}"
         self.lbl_sugestao.setText(texto)
-        self.btn_sugestao.setVisible(bool(pendente))
+        self.btn_sugestao.setVisible(bool(pendente or tracos))
 
     def _pintar_recorte(self) -> None:
         """O recorte com as marcas por cima, só em contorno, para conferir se o lugar bate."""
@@ -651,12 +653,13 @@ class JanelaDeImportacao(QDialog):
         if posicao != self.posicao_atual():
             return
         self._opiniao = opiniao
-        self.tabuleiro.definir_sugestao(opiniao.casas)
+        self.tabuleiro.definir_sugestao(opiniao.casas, opiniao.tracos)
         self._descrever_marcas()
 
     def aceitar_sugestao(self) -> None:
         """Só com onde gravar: sem a chave da imagem, a anotação se perderia ao trocar de imagem."""
-        if self._marcas_gravadas is not None and self._chave_atual and self.tabuleiro.sugestao_pendente():
+        ha = self.tabuleiro.sugestao_pendente() or self.tabuleiro.tracos_pendentes()
+        if self._marcas_gravadas is not None and self._chave_atual and ha:
             self.tabuleiro.aceitar_sugestao()
 
     def _pincel_mudou(self, simbolo: object) -> None:
@@ -717,7 +720,9 @@ class JanelaDeImportacao(QDialog):
             try:
                 tabuleiro, usado = imp.recortar(imp.ler_imagem(caminho), recorte)
                 do_detector = detector_de_marcas.sugerir_marcas(tabuleiro).casas
-                _emitir(self, "_sugestao_pronta", posicao, om.juntar(do_detector, _marcas_do_modelo(marcas, tabuleiro)))
+                opiniao = om.juntar(do_detector, _marcas_do_modelo(marcas, tabuleiro))
+                opiniao = replace(opiniao, tracos=detector_de_tracos.sugerir_tracos(tabuleiro))
+                _emitir(self, "_sugestao_pronta", posicao, opiniao)
                 lida = leitor(tabuleiro)
             except Exception as exc:  # noqa: BLE001 - qualquer falha vira aviso na tela, não queda
                 logger.exception("Leitura da importação falhou em %s", caminho)
@@ -725,7 +730,7 @@ class JanelaDeImportacao(QDialog):
                 return
             _emitir(self, "_leitura_pronta", posicao, tabuleiro, usado, lida)
 
-        self._leitura = threading.Thread(target=trabalho, name="importacao-leitura", daemon=True)
+        self._leitura = threading.Thread(target=trabalho, name=NOME_DA_LEITURA, daemon=True)
         self._leitura.start()
 
     def esquecer_modelo_de_marcas(self) -> None:
@@ -1024,7 +1029,9 @@ class JanelaDeImportacao(QDialog):
         """Espera as threads e entrega os sinais delas. Para os testes."""
         from PyQt6.QtCore import QCoreApplication
 
-        for thread in (self._leitura, self._rodando_lote):
+        # Trocar de imagem depressa deixa a leitura da anterior ainda correndo, e `_leitura` é só a última.
+        leituras = [t for t in threading.enumerate() if t.name == NOME_DA_LEITURA]
+        for thread in (*leituras, self._rodando_lote):
             if thread is not None:
                 thread.join(timeout=ms / 1000)
         QCoreApplication.processEvents()

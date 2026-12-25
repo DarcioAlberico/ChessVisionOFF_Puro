@@ -48,6 +48,7 @@ class TabuleiroDeMarcas(TabuleiroEditavel):
         super().__init__(parent, **opcoes)
         self._marcas = mc.MarcasDoDiagrama()
         self._sugestao: dict[str, str] = {}
+        self._tracos_sugeridos: tuple[mc.Traco, ...] = ()
         self._ferramenta: str | None = None
         self._esvaziar = True
         self._traco_de: tuple[float, float] | None = None
@@ -82,18 +83,25 @@ class TabuleiroDeMarcas(TabuleiroEditavel):
         self._traco_de = self._traco_ate = None
         self.update()
 
-    def definir_sugestao(self, sugestao: dict[str, str]) -> None:
-        """O que o detector de marcas viu nesta imagem. Aparece em fantasma e não é anotação."""
+    def definir_sugestao(self, sugestao: dict[str, str], tracos: tuple[mc.Traco, ...] = ()) -> None:
+        """O que os detectores viram nesta imagem. Aparece em fantasma e não é anotação."""
         self._sugestao = dict(sugestao)
+        self._tracos_sugeridos = tuple(tracos)
         self.update()
 
     def sugestao_pendente(self) -> dict[str, str]:
         """A sugestão nas casas ainda sem marca: o que aceitar acrescentaria."""
         return {nome: tipo for nome, tipo in self._sugestao.items() if nome not in self._marcas.casas}
 
+    def tracos_pendentes(self) -> tuple[mc.Traco, ...]:
+        """Os traços sugeridos que ninguém anotou ainda, nem um pouco diferentes."""
+        return tuple(t for t in self._tracos_sugeridos if not any(t.quase_igual(a) for a in self._marcas.tracos))
+
     def aceitar_sugestao(self) -> None:
         """A sugestão vira anotação, com as mesmas regras de marcar à mão: é a pessoa que decide aqui."""
         novas = self._marcas
+        for traco in self.tracos_pendentes():
+            novas = novas.com_traco(traco.tipo, traco.de, traco.para)
         for nome, tipo in self.sugestao_pendente().items():
             novas = novas.alternar_casa(tipo, nome)
             indice = mc.indice_da_casa(nome)
@@ -227,12 +235,17 @@ class TabuleiroDeMarcas(TabuleiroEditavel):
 
     def paintEvent(self, a0: QPaintEvent | None) -> None:  # noqa: N802 - assinatura do Qt
         super().paintEvent(a0)
-        pendente = self.sugestao_pendente()
-        if self._marcas.vazia and self._traco_de is None and not pendente:
+        pendente, tracos = self.sugestao_pendente(), self.tracos_pendentes()
+        if self._marcas.vazia and self._traco_de is None and not pendente and not tracos:
             return
         geo = self.geometria()
         virado = self.modelo.flipped
         pintor = QPainter(self)
+        for traco in tracos:
+            desenho.pintar_traco(
+                pintor, traco, geo.origin_x, geo.origin_y, geo.cell,
+                virado=virado, cor_unica=tema.cor_atual(tokens.SETA_AZUL), tracejado=True,
+            )
         if pendente:
             pintor.setOpacity(OPACIDADE_DA_SUGESTAO)
             desenho.pintar_marcas(
