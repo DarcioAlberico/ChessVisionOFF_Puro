@@ -24,6 +24,8 @@ from chess_diagram_ocr.text import caderno, caderno_na_suite, rico
 from chess_diagram_ocr.text.pagina import BlocoDeDiagrama, Coluna, PaginaLida
 
 if TEM_PYQT:
+    from PyQt6 import sip
+
     from chess_diagram_ocr.qt import marcas_da_leitura as ml
     from chess_diagram_ocr.qt.painel_de_texto import PainelDeTexto
 
@@ -133,6 +135,9 @@ class LeitorDeMarcasTests(unittest.TestCase):
             assert trabalho is not None
             self.assertTrue(comecou.wait(10))
             descartar(leitor)
+            self.assertTrue(sip.isdeleted(leitor))
+            # Quem emite na thread não morre com a aba: emitir no leitor apagado derruba o processo.
+            self.assertFalse(sip.isdeleted(leitor._carteiro))
             solta.set()
             trabalho.join(10)  # a exceção na thread reprovaria este teste no `conftest`
         self.assertFalse(trabalho.is_alive())

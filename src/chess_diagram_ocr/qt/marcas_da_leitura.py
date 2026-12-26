@@ -72,6 +72,18 @@ def com_os_tracos(
     return saida
 
 
+class _Carteiro(QObject):
+    """Quem emite de dentro da thread, no lugar do leitor.
+
+    O leitor é filho da aba, e a janela o apaga quando fecha: emitir nele naquele instante é ler memória já
+    liberada, e o processo cai sem exceção que se possa pegar (foi o `access violation` do PR #84). Este não
+    tem pai, e a thread o segura até acabar. Leitor apagado, o Qt desfaz a ligação e o aviso não chega a ninguém.
+    """
+
+    prontas = pyqtSignal(object, int, object)
+    opinioes = pyqtSignal(object, int, object)
+
+
 class LeitorDeMarcas(QObject):
     """Lê as marcas dos recortes de uma página numa thread e as entrega por `prontas(livro, página, marcas)`,
     e depois, com os traços, por `opinioes(livro, página, opiniões)`.
@@ -91,6 +103,9 @@ class LeitorDeMarcas(QObject):
         self._leitor = leitor
         self._tentado = leitor is not None
         self._trava = threading.Lock()
+        self._carteiro = _Carteiro()
+        self._carteiro.prontas.connect(self.prontas)
+        self._carteiro.opinioes.connect(self.opinioes)
 
     def _leitor_carregado(self) -> Leitor | None:
         with self._trava:
@@ -128,10 +143,6 @@ class LeitorDeMarcas(QObject):
     def _trabalho(self, livro: object, pagina: int, recortes: list[np.ndarray]) -> None:
         leitor = self._leitor_carregado()
         lidas = opinioes_dos_recortes(recortes, leitor)
-        try:
-            if leitor is not None:
-                self.prontas.emit(livro, pagina, [None if o is None else om.concordancia(o) for o in lidas])
-            self.opinioes.emit(livro, pagina, com_os_tracos(recortes, lidas))
-        except (RuntimeError, AttributeError):
-            # Com o `QObject` já apagado, o PyQt6 levanta um ou o outro ("does not have a signal").
-            logger.debug("A aba fechou antes de as marcas chegarem.")
+        if leitor is not None:
+            self._carteiro.prontas.emit(livro, pagina, [None if o is None else om.concordancia(o) for o in lidas])
+        self._carteiro.opinioes.emit(livro, pagina, com_os_tracos(recortes, lidas))
