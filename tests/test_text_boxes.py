@@ -459,6 +459,30 @@ class SerifaSoltaTests(unittest.TestCase):
         colada, pingo = Caixa(100, 50, 119, 70), Caixa(111, 50, 115, 55)
         self.assertEqual([colada, pingo], self._unir(colada, pingo))
 
+    def _par(self, *, haste: int = 14, pingo: Caixa = Caixa(110, 50, 113, 54)) -> list[Caixa]:
+        """`ti` numa caixa de 16 x 20 px, com a haste do `i` subindo `haste` px do pé, sob o pingo."""
+        par = Caixa(100, 50, 116, 70)
+        binaria = np.zeros((100, 200), np.uint8)
+        binaria[70 - haste : 70, 110:113] = 255
+        juntas = unir_serifas([*self.VIZINHAS, par, pingo], escala=27, binaria=binaria)[len(self.VIZINHAS) :]
+        self.assertEqual(par, juntas[0])
+        return juntas[1:]
+
+    def test_o_pingo_do_par_colado_e_estreito_fica(self) -> None:
+        # `position` e `Lilienthal`: a largura é de uma letra só, e o que denuncia o `i` é a haste sob o pingo.
+        self.assertEqual([Caixa(110, 50, 113, 54)], self._par())
+
+    def test_o_pingo_do_par_e_engolido_com_a_constante_desligada(self) -> None:
+        with mock.patch.object(boxes, "PINGO_DO_PAR_COLADO", False):
+            self.assertEqual([], self._par())
+
+    def test_sem_haste_embaixo_o_pedaco_e_serifa(self) -> None:
+        self.assertEqual([], self._par(haste=10))
+
+    def test_a_serifa_que_comeca_no_meio_da_letra_volta(self) -> None:
+        # O `s` negrito do Kmoch tem até 0,67 de tinta seguida sob a serifa, que começa no meio dele.
+        self.assertEqual([], self._par(pingo=Caixa(108, 50, 113, 54)))
+
     def test_o_apostrofo_acima_da_letra_fica(self) -> None:
         apostrofo = Caixa(108, 42, 112, 49)
         self.assertEqual([self.S, apostrofo], self._unir(self.S, apostrofo))

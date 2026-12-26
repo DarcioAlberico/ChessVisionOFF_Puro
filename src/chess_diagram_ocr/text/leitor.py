@@ -493,7 +493,7 @@ def segmentar(
         _poeira.sem_poeira(_boxes.caixas_de_caractere(binaria, escala=escala)), escala=escala, binaria=binaria
     )
     # **E a serifa que o scan soltou do `s`** (`isL`, `wasL`), que está dentro do retângulo dele.
-    caixas = _boxes.unir_serifas(caixas, escala=escala)
+    caixas = _boxes.unir_serifas(caixas, escala=escala, binaria=binaria)
     if empilhados:
         # **`:`, `;` e `=` são dois contornos**, e sem isto o classificador nunca vê nenhum dos
         # três inteiro -- ele responde `.` duas vezes, corretamente. Ver `text/empilhados.py`.
