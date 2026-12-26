@@ -453,5 +453,60 @@ class MAltoTests(unittest.TestCase):
             self.assertEqual(self._lido("t", "h"), "m")
 
 
+class AcentoLargoTests(unittest.TestCase):
+    """`niát` por `nicht`: letra acentuada nenhuma é tão larga."""
+
+    XH = 20
+
+    def _lido(
+        self, c: str, h: str, *, largura: int = 35, p: float = 0.5, char: str = "á", palavra: str = "niát", altura: int = 28
+    ) -> str:
+        """`ni` + a caixa larga, dois blocos ligados por um fio no pé, + `t`."""
+        binaria = np.zeros((60, 120), dtype=np.uint8)
+        x, y = 40, 40 - altura
+        meio = x + largura // 2
+        binaria[20:40, x : meio - 2] = 255
+        binaria[y:40, meio + 2 : x + largura] = 255
+        binaria[39:40, meio - 2 : meio + 2] = 255
+        self.pedidos: list[Caixa] = []
+
+        def ler(caixas: Sequence[Caixa]) -> list[list[tuple[str, float]]]:
+            self.pedidos.extend(caixas)
+            return [[(c if q.x1 == x else h, p)] for q in caixas]
+
+        fim = x + largura
+        caixas = [Caixa(10, 20, 24, 40), Caixa(27, 12, 37, 40), Caixa(x, y, fim, 40), Caixa(fim + 3, 14, fim + 13, 40)]
+        lidos = [(palavra[0], 0.99), (palavra[1], 0.99), (char, 0.54), (palavra[3], 0.99)]
+        lexico = frozenset({"nicht"})
+        return "".join(t for t, _ in colados.acento_largo(lidos, caixas, binaria, lexico, ler, xh=self.XH))
+
+    def test_o_acento_largo_vira_o_par(self) -> None:
+        for c, h, lido in (("c", "h", "nicht"), ("e", "h", "nieht"), ("é", "h", "nieht")):
+            with self.subTest(primeiro=c):
+                self.assertEqual(self._lido(c, h), lido)
+        self.assertEqual(self._lido("c", "h", char="ó"), "nicht")
+
+    def test_a_letra_acentuada_de_verdade_nem_se_corta(self) -> None:
+        for nome, medidas in (("larga como o `ã`", {"largura": 25}), ("sem haste", {"altura": 22}), ("alta demais", {"altura": 38})):
+            with self.subTest(nome):
+                self.assertEqual(self._lido("c", "h", **medidas), "niát")
+                self.assertEqual(self.pedidos, [])
+
+    def test_a_letra_sem_acento_nao_se_toca(self) -> None:
+        self.assertEqual(self._lido("c", "h", char="m"), "nimt")
+
+    def test_outro_par_so_quase_certo(self) -> None:
+        self.assertEqual(self._lido("a", "b", p=0.99, palavra="xxáx"), "xxabx")
+        self.assertEqual(self._lido("a", "b", p=0.8, palavra="xxáx"), "xxáx")
+
+    def test_sem_leitura_quem_decide_e_o_lexico(self) -> None:
+        self.assertEqual(self._lido("c", "h", p=0.1), "nicht")
+        self.assertEqual(self._lido("c", "h", p=0.1, palavra="xxáx"), "xxáx")
+
+    def test_a_reversao_desliga(self) -> None:
+        with mock.patch.object(colados, "ACENTO_LARGO", False):
+            self.assertEqual(self._lido("c", "h"), "niát")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

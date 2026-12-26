@@ -142,6 +142,11 @@ class FiacaoTests(unittest.TestCase):
         extras = {(28, 14): ("t", None), (28, 16): ("h", None)}
         self.assertEqual(_ler([("m", 30, 28, 0, 3), E, N, A], extras=extras), "thena")
 
+    def test_o_acento_largo(self) -> None:
+        """`niót` por `nicht`: a caixa larga demais para um `ó`, e o léxico, que tem de chegar até ela."""
+        desenho = [N, ("i", 3, 27, 0, 3), ("ó", 34, 28, 0, 3), ("t", 8, 26, 0, 3), A, E, N]
+        self.assertEqual(_ler(desenho, frozenset({"nichtaen"})), "nichtaen")
+
     def test_a_ligadura(self) -> None:
         desenho = [("fi", 14, 28, 0, 1), ("1", 7, 20, 0, 3), ("r", 9, 20, 0, 3), ("s", 10, 20, 0, 3), ("t", 8, 26, 0, 3), A, E]
         self.assertEqual(_ler(desenho), "firstae")

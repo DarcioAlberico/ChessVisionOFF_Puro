@@ -284,6 +284,22 @@ CERTEZA_DO_M_ALTO = 0.6
 """Probabilidade mínima do pior pedaço. Baixa porque a altura já nega o `m`: o de verdade que é alto, por trazer o pingo do
 `i` vizinho, sai `m` ou `tn` dos pedaços, e nunca um destes pares (2026-12-26, 202 caixas em 96 folhas)."""
 
+ACENTO_LARGO = True
+"""A reversão de `acento_largo`: `niát` por `nicht`, `noó` por `noch`."""
+
+LARGURA_DO_ACENTO_LARGO = (1.55, 2.4)
+"""Em alturas-de-x. Em 98 folhas de 13 livros a letra acentuada de verdade vai até 1,27, e o `ch` colado, de 1,57 a 2,15.
+Entre os dois só há o `Iá''ufer` (`Läufer`), que não é par nenhum daqui. Acima de 2,4 é resto de diagrama."""
+
+ALTURA_DO_ACENTO_LARGO = (1.2, 1.75)
+"""Em alturas-de-x: a haste do `h`."""
+
+PARES_DO_ACENTO = {"ch": "ch", "eh": "eh", "éh": "eh"}
+
+CERTEZA_DO_H = 0.2
+"""Para `ch` e `eh`. Baixa porque a largura já nega a letra acentuada: em 98 folhas foram 191 trocas, nenhuma em palavra que
+estivesse certa."""
+
 
 def _apertar(binaria: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> Caixa | None:
     """A caixa justa à tinta dentro do retângulo, ou `None` se não houver tinta."""
@@ -599,6 +615,57 @@ def m_alto(
     return saida
 
 
+def acento_largo(
+    lidos: Sequence[tuple[str, float]],
+    caixas: Sequence[Caixa],
+    binaria: np.ndarray,
+    lexico: frozenset[str],
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+) -> list[tuple[str, float]]:
+    """`ch` no lugar da letra acentuada larga demais: `niát` por `nicht`, `noó` por `noch`, `stáende` por `stehende` (2026-12-26).
+
+    O `ch` colado, esticado para 32x32, é um `á`: a haste do `h` faz o acento. A largura desmente, porque letra acentuada
+    nenhuma tem 1,5 altura-de-x. A caixa é cortada em cada vale; valem `ch` e `eh`, ou então duas letras quase certas
+    (`Capálanca` -> `Capablanca`). Quando os pedaços não dizem nada, `ch` só entra se a palavra passar a existir.
+    O resultado fica numa caixa só, como a ligadura.
+    """
+    saida = list(lidos)
+    if not ACENTO_LARGO or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+    largos = [k for k, (char, _) in enumerate(lidos) if _acentuada(char) and _larga_demais(caixas[k], xh)]
+    if not largos:
+        return saida
+
+    from .dicionario import palavras
+    from .figurina_em_palavra import leituras_da_caixa
+    from .palavras_curtas import conhecida_ou_curta
+
+    for inicio, fim in palavras(caixas, lidos):
+        for k in (k for k in largos if inicio <= k < fim):
+            leituras = leituras_da_caixa(caixas[k], binaria, ler_pedacos, xh=xh, abre_a_palavra=False)
+            prob, par = next(((p, PARES_DO_ACENTO[t]) for p, t in leituras if t in PARES_DO_ACENTO), (0.0, ""))
+            if prob >= CERTEZA_DO_H:
+                saida[k] = (par, prob)
+            elif leituras and leituras[0][0] >= CERTEZA_DA_LETRA and len(leituras[0][1]) <= 2 and leituras[0][1].isascii():
+                saida[k] = (leituras[0][1], leituras[0][0])
+            elif conhecida_ou_curta("".join("ch" if n == k else saida[n][0] for n in range(inicio, fim)), lexico):
+                saida[k] = ("ch", lidos[k][1])
+    return saida
+
+
+def _acentuada(char: str) -> bool:
+    return len(char) == 1 and char.islower() and unicodedata.decomposition(char) != ""
+
+
+def _larga_demais(caixa: Caixa, xh: float) -> bool:
+    return (
+        LARGURA_DO_ACENTO_LARGO[0] * xh <= caixa.largura <= LARGURA_DO_ACENTO_LARGO[1] * xh
+        and ALTURA_DO_ACENTO_LARGO[0] * xh <= caixa.altura <= ALTURA_DO_ACENTO_LARGO[1] * xh
+    )
+
+
 def _abre_minuscula(lidos: Sequence[tuple[str, float]], caixas: Sequence[Caixa], k: int, xh: float) -> bool:
     """A caixa seguinte é uma minúscula encostada? O `+` do xeque tem espaço ou pontuação depois."""
     if k + 1 >= len(caixas) or not lidos[k + 1][0].islower():
@@ -738,6 +805,7 @@ __all__ = [
     "PADRAO",
     "POR_LEXICO",
     "SEMPRE",
+    "acento_largo",
     "arbitro_de_confianca",
     "cortar_pelo_pingo",
     "cortar_pingo_engolido",
