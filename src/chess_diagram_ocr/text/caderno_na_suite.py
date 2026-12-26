@@ -22,13 +22,18 @@ O formato, por folha::
         {"kind": "text", "style": "heading", "alignment": "center",
          "runs": [{"text": "Capítulo 3", "bold": true}]},
         {"kind": "diagram", "fen": "8/8/8/8/8/8/8/8", "alignment": "center",
-         "marks": {"c6": "bolinha-branca", "d4": "x"}},
+         "marks": {"c6": "bolinha-branca", "d4": "x"},
+         "strokes": [{"kind": "seta", "from": [5.0, 4.0], "to": [7.0, 2.0]}]},
      ]}
 
 `marks` só vem quando o diagrama tem marca impressa: as marcas de casa que o detector clássico e o
 modelo de marcas leram juntos no recorte, nos nomes de `marcas_de_casa` (`bolinha-branca`,
 `bolinha-preta`, `estrela-branca`, `estrela-preta`, `x`, `cruz`). A suíte as traduz para as marcas
 do IR dela, e uma suíte de antes delas ignora a chave: o formato continua o 1.
+
+`strokes` são as setas, retas e molduras (`seta`, `reta`, `moldura`) que a pessoa anotou no Resultado,
+com as pontas em casas a partir do canto de a8. Vão com a geometria, e não com duas casas: das 28 setas
+impressas já anotadas, 24 têm alguma ponta na borda ou no canto de uma casa.
 
 `style` é `"heading"`, `"notation"`, `"caption"` ou `""` (prosa); `alignment` é `"left"`,
 `"center"`, `"right"`, `"justify"` ou `""` (o da folha). A cor de autor, o realce e o corpo não
@@ -155,6 +160,11 @@ def paragrafos_da_folha(doc: DocumentoRico) -> list[dict[str, Any]]:
             marcas = dict(getattr(bloco, "marcas", ()) or ())
             if marcas:
                 diagrama["marks"] = marcas
+            tracos = tuple(getattr(bloco, "tracos", ()) or ())
+            if tracos:
+                diagrama["strokes"] = [
+                    {"kind": tipo, "from": [x0, y0], "to": [x1, y1]} for tipo, x0, y0, x1, y1 in tracos
+                ]
             saida.append(diagrama)
             continue
         linhas = corrida.texto.split("\n")
