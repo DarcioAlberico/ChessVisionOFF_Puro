@@ -205,6 +205,7 @@ from . import paragrafos as _paragrafos
 from . import poeira as _poeira
 from . import quadros as _quadros
 from . import regioes as _regioes
+from . import t_reto as _t_reto
 from . import tesseract as _tesseract
 from . import traco as _traco
 from . import traco_vertical as _traco_vertical
@@ -676,6 +677,7 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
         lidos = _caixa_alta.coerente(lidos, probs, grupo, i2c, sem_nomes)  # `DEFEsA`, versalete (S-731)
     xh = _caixa_alta.x_height_da_linha([c.altura for c in grupo], [c for c, _ in lidos], escala=escala)
     lidos = _traco_vertical.eles_colados(lidos, grupo, classificacao.binaria, xh=xh)  # `wiu`, `foUowing`
+    lidos = _t_reto.corrigir(lidos, grupo, classificacao.cinza, lexico, xh=xh)  # `haf` por `hat`, no `t` em cruz
     lidos = _a_redondo.corrigir(lidos, grupo, classificacao.cinza, lexico, xh=xh)  # `ouf` por `auf`, no `a` de um andar
     lidos = _acento.corrigir(lidos, probs, grupo, i2c, lexico)  # `näo` (S-735)
     ler_pedacos = _pedacos_de(classificacao.cinza, classificacao.classificador)
