@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import unittest
 from collections.abc import Sequence
+from unittest import mock
 
 import numpy as np
 
+from chess_diagram_ocr.text import colados
 from chess_diagram_ocr.text.boxes import Caixa
 from chess_diagram_ocr.text.colados import (
     AUTO,
@@ -20,6 +22,7 @@ from chess_diagram_ocr.text.colados import (
     PADRAO,
     SEMPRE,
     cortar_pelo_pingo,
+    cortar_pingo_engolido,
     partir,
     separar,
     vale,
@@ -266,6 +269,85 @@ class CortarPeloPingoTests(unittest.TestCase):
     def test_sem_haste_sob_o_pingo_nada_muda(self) -> None:
         img, caixas = self._folha(com_haste=False)
         self.assertEqual(caixas, cortar_pelo_pingo(img, caixas, escala=27, ler=self._ler("i")))
+
+
+class CortarPingoEngolidoTests(unittest.TestCase):
+    """O par colado que já veio com o pingo dentro da caixa: `in` lido `m`, `li` lido `h` (2026-12-26)."""
+
+    def _folha(self, *, pingos: int = 1) -> tuple[np.ndarray, list[Caixa]]:
+        """`in` numa caixa só, 31 x 30, com a altura de x em 20 e os pés colados na linha de base."""
+        img = np.zeros((80, 200), dtype=np.uint8)
+        img[31:51, 12:16] = 255  # a haste do `i`
+        img[31:51, 23:27] = 255  # o `n`
+        img[31:35, 23:38] = 255
+        img[31:51, 34:38] = 255
+        img[48:51, 10:28] = 255  # o pé que cola
+        for k in range(pingos):
+            img[21:26, 12 + 12 * k : 17 + 12 * k] = 255
+        letras = [Caixa(60 + 14 * k, 31, 70 + 14 * k, 51) for k in range(8)]
+        for c in letras:
+            img[c.y1 : c.y2, c.x1 : c.x2] = 255
+        return img, [Caixa(10, 21, 38, 51), *letras]
+
+    @staticmethod
+    def _ler(inteira: tuple[str, float], do_i: tuple[str, float] = ("i", 0.99), lado: tuple[str, float] = ("n", 0.98)):
+        return lambda caixas: [inteira if c.largura > 20 else do_i if c.y1 < 30 else lado for c in caixas]
+
+    def _cortar(self, img: np.ndarray, caixas: list[Caixa], ler) -> list[Caixa]:
+        return cortar_pingo_engolido(img, caixas, escala=27, ler=ler)
+
+    def test_o_in_lido_m_vira_duas_caixas(self) -> None:
+        img, caixas = self._folha()
+        saida = self._cortar(img, caixas, self._ler(("m", 0.84)))
+        self.assertEqual(len(caixas) + 1, len(saida))
+        i, n = saida[:2]
+        self.assertEqual((21, 31), (i.y1, n.y1), "o pingo fica com o `i`, e o `n` tem a altura dele")
+        self.assertLessEqual(i.x2, n.x1)
+        self.assertEqual(caixas[1:], saida[2:])
+
+    def test_a_folha_de_maiusculas_nao_esconde_o_par(self) -> None:
+        """Com a mediana na altura da maiúscula, 29 px, o par de 30 px não passa por letra comum: o `li` de `life`."""
+        img, (par, *_) = self._folha()
+        maiusculas = [Caixa(60 + 14 * k, 22, 70 + 14 * k, 51) for k in range(8)]
+        self.assertEqual(1 + 1 + 8, len(self._cortar(img, [par, *maiusculas], self._ler(("h", 0.42)))))
+
+    def test_desligado_nada_muda(self) -> None:
+        img, caixas = self._folha()
+        with mock.patch.object(colados, "PINGO_ENGOLIDO", False):
+            self.assertEqual(caixas, self._cortar(img, caixas, self._ler(("m", 0.84))))
+
+    def test_dois_pingos_sao_o_trema(self) -> None:
+        img, caixas = self._folha(pingos=2)
+        self.assertEqual(caixas, self._cortar(img, caixas, self._ler(("ü", 0.5))))
+
+    def test_a_leitura_que_nao_desmente_a_caixa_nao_corta(self) -> None:
+        img, caixas = self._folha()
+        for nome, ler in (
+            ("a letra acentuada certa", self._ler(("á", 0.99))),
+            ("o `u` acentuado, com qualquer certeza", self._ler(("ú", 0.45))),
+            ("o `j` que já tem o seu pingo", self._ler(("j", 0.99))),
+            ("os pedaços dizem o mesmo", self._ler(("in", 0.6))),
+            ("o `i` incerto, do `ó` ao meio", self._ler(("6", 0.75), do_i=("i", 0.44))),
+            ("o pedaço que não é `i`", self._ler(("m", 0.84), do_i=("l", 0.99))),
+            ("o lado que não é letra", self._ler(("a", 0.5), lado=(":", 0.63))),
+            ("o lado incerto", self._ler(("x", 0.11), lado=("a", 0.28))),
+            ("o lado lido `i` sem pingo", self._ler(("h", 0.87), lado=("i", 0.76))),
+            ("o lado lido `i` sem certeza", self._ler(("i", 0.31), lado=("i", 0.37))),
+        ):
+            with self.subTest(nome):
+                self.assertEqual(caixas, self._cortar(img, caixas, ler))
+
+    def test_a_serifa_do_i_sozinho_nao_e_letra(self) -> None:
+        img, (_par, *letras) = self._folha()
+        img[21:51, 17:40] = 0
+        img[48:51, 7:20] = 255
+        caixas = [Caixa(7, 21, 20, 51), *letras]
+        self.assertEqual(caixas, self._cortar(img, caixas, self._ler(("i", 0.9))))
+
+    def test_sem_caixa_ou_sem_escala_nada_muda(self) -> None:
+        img, caixas = self._folha()
+        self.assertEqual([], self._cortar(img, [], self._ler(("m", 0.84))))
+        self.assertEqual(caixas, cortar_pingo_engolido(img, caixas, escala=0, ler=self._ler(("m", 0.84))))
 
 
 if __name__ == "__main__":  # pragma: no cover

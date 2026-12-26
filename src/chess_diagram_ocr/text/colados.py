@@ -32,9 +32,11 @@ borda é o fim do próprio glifo, e cortar ali produz um pedaço vazio.
 from __future__ import annotations
 
 import logging
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from typing import Literal, Protocol
 
+import cv2
 import numpy as np
 
 from .boxes import CAIXA_CURTA, VAO_MAXIMO_DO_PINGO, Caixa, altura_de_letra
@@ -221,6 +223,28 @@ acima dela a coluna entre os dois está vazia. O topo fica de fora pelo mesmo mo
 HASTE_CHEIA = 0.8
 """Que fração da faixa uma coluna tem de ter de tinta para ser haste."""
 
+PINGO_ENGOLIDO = True
+"""Se `cortar_pingo_engolido` corta. `False` volta à leitura de antes de 2026-12-26."""
+
+CONFIANCA_DO_I = 0.75
+"""O que o classificador tem de dar ao pedaço com o pingo. O `ó` de `após` cortado ao meio dá 0,44, e o `ij` holandês 0,46."""
+
+CONFIANCA_DO_LADO = 0.35
+"""O mínimo para a letra ao lado. O `N` de `NP)` com um cisco em cima, cortado ao meio, dá `a` com 0,28."""
+
+CERTEZA_DO_SINAL = 0.9
+"""Daqui para cima, a caixa lida inteira como letra de acento ou de pingo é essa letra, e o sinal é dela: o `á` dá 0,99, o
+`j`, 0,99, e o `wi` lido `é`, 0,5. O `u` acentuado não tem piso: a haste dele, com o acento, passa por `i` (`Moscú`)."""
+
+ALTURA_DO_I = 1.4
+"""A altura do `i` com o pingo, em alturas de x (1,36 a 1,55 no `Excelling`).
+
+**Serve à folha em que a mediana não é a altura de x.** Na 164 do `Excelling`, cheia de lance, ela é a da maiúscula (29 px
+contra 22), e o `li` de `life`, de 30 px, parecia letra comum."""
+
+LADO_DE_LETRA = 0.25
+"""A largura mínima da letra ao lado, em alturas de x. Menos que isso é a serifa do próprio `i` (0,05 a 0,19)."""
+
 
 def _apertar(binaria: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> Caixa | None:
     """A caixa justa à tinta dentro do retângulo, ou `None` se não houver tinta."""
@@ -297,6 +321,91 @@ def cortar_pelo_pingo(
             continue
         saida.extend(trocas.get(i, [caixa]))
     return saida
+
+
+def cortar_pingo_engolido(
+    binaria: np.ndarray,
+    caixas: Sequence[Caixa],
+    *,
+    escala: int,
+    ler: Callable[[Sequence[Caixa]], list[tuple[str, float]]],
+) -> list[Caixa]:
+    """O mesmo corte de `cortar_pelo_pingo`, para o pingo que já veio **dentro** da caixa colada (2026-12-26).
+
+    `unir_pingos` dá o pingo à caixa debaixo dele, e quando essa caixa é um par (`in`, `ti`, `li`) o pingo deixa de
+    estar solto. O par chega inteiro ao classificador, que lê `m`, `fi`, `h`: `life` vira `hfe`, `possibilities`
+    `possibihfies`. São umas 440 caixas em 96 folhas de 14 livros, quase todas do `Excelling at Chess Calculation`.
+
+    O pingo aqui é um componente solto da tinta da caixa, pequeno e acima da altura de x. **Um só**: dois são o trema.
+    O corte vale quando o pedaço do pingo é lido `i` ou `j` com `CONFIANCA_DO_I`, e o que sobra dos lados, letra. O `i`
+    do lado, que não tem pingo, só conta com a mesma confiança, e se o classificador estiver mais certo dele do que da caixa inteira.
+    """
+    if not PINGO_ENGOLIDO or not caixas or escala <= 0:
+        return list(caixas)
+    da_folha = altura_de_letra(list(caixas), escala=escala)
+    saida: list[Caixa] = []
+    for caixa in caixas:
+        mediana = da_folha if caixa.altura >= 1.1 * da_folha else int(round(caixa.altura / ALTURA_DO_I))
+        pingo = _pingo_de_dentro(binaria, caixa, mediana)
+        cortada = _pedacos_pelo_pingo(binaria, caixa, pingo, mediana) if pingo is not None else None
+        if cortada is None:
+            saida.append(caixa)
+            continue
+        esquerda, meio, direita = cortada
+        lados = [lado for lado in (esquerda, direita) if lado is not None]
+        if any(lado.largura < LADO_DE_LETRA * mediana for lado in lados):
+            saida.append(caixa)
+            continue
+        inteira, *partes = ler([caixa, *(pedaco for pedaco in cortada if pedaco is not None)])
+        if _vale_o_corte(inteira, partes, i_meio=int(esquerda is not None)):
+            saida.extend(pedaco for pedaco in cortada if pedaco is not None)
+        else:
+            saida.append(caixa)
+    return saida
+
+
+def _vale_o_corte(inteira: tuple[str, float], partes: Sequence[tuple[str, float]], *, i_meio: int) -> bool:
+    """A leitura das partes desmente a da caixa inteira? `i_meio` é a parte do pingo. Ver `cortar_pingo_engolido`.
+
+    **Se as duas dizem o mesmo, fica a caixa**: a classe `ri` do modelo já lê o par, e cortar só mudaria as medidas da
+    linha -- no Karpov, `Smyslov` perdia a maiúscula por causa de um `ri` certo na mesma linha.
+    """
+    letra, certeza = inteira
+    if "".join(lido for lido, _ in partes) == letra:
+        return False
+    base = unicodedata.normalize("NFD", letra)
+    acentuada = base != letra
+    if (acentuada and base[0] in "uU") or (certeza >= CERTEZA_DO_SINAL and (acentuada or letra in LETRAS_DE_PINGO)):
+        return False
+    for i, (lido, conf) in enumerate(partes):
+        de_pingo = lido in LETRAS_DE_PINGO
+        if i == i_meio:
+            aceita = de_pingo and conf >= CONFIANCA_DO_I
+        elif de_pingo:
+            aceita = conf >= CONFIANCA_DO_I and conf > certeza
+        else:
+            aceita = lido.isalpha() and conf >= CONFIANCA_DO_LADO
+        if not aceita:
+            return False
+    return True
+
+
+def _pingo_de_dentro(binaria: np.ndarray, caixa: Caixa, mediana: int) -> Caixa | None:
+    """O único componente da caixa com tamanho e altura de pingo, ou `None` se não há nenhum ou há mais de um."""
+    if caixa.altura > 2.2 * mediana or mediana < 8 or not 0.55 * mediana <= caixa.largura <= 3 * mediana:
+        return None
+    tinta = (caixa.recortar(binaria) > 0).astype(np.uint8)
+    _n, _rotulos, medidas, _centros = cv2.connectedComponentsWithStats(tinta, connectivity=8)
+    teto = caixa.altura - 0.85 * mediana
+    pingos = [
+        (int(x), int(y), int(largura), int(altura))
+        for x, y, largura, altura, area in medidas[1:]
+        if max(largura, altura) <= 0.5 * mediana and y + altura <= teto and area >= 4
+    ]
+    if len(pingos) != 1:
+        return None
+    x, y, largura, altura = pingos[0]
+    return Caixa(caixa.x1 + x, caixa.y1 + y, caixa.x1 + x + largura, caixa.y1 + y + altura)
 
 
 def _apoiado_numa_linha(pingo: Caixa, x1: np.ndarray, x2: np.ndarray, y2: np.ndarray, mediana: int) -> bool:
@@ -496,6 +605,7 @@ __all__ = [
     "SEMPRE",
     "arbitro_de_confianca",
     "cortar_pelo_pingo",
+    "cortar_pingo_engolido",
     "partir",
     "por_lexico",
     "separar",

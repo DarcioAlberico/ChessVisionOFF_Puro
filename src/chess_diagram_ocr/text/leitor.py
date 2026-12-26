@@ -867,12 +867,14 @@ def linhas_do_glifo(
         )
         # **E o `i` colado pela serifa**, que o separador não vê (a caixa não é larga o bastante): o pingo solto
         # dentro dela aponta a haste, e o classificador confirma que o pedaço é `i`. Ver `colados.cortar_pelo_pingo`.
-        caixas = _colados.cortar_pelo_pingo(
-            binaria,
-            caixas,
-            escala=escala,
-            ler=lambda pedacos: classificador.classificar([c.recortar(cinza) for c in pedacos]),
-        )
+        # O pingo que já veio dentro da caixa (`in` lido `m`, `li` lido `h`) é de `cortar_pingo_engolido`.
+        for cortar in (_colados.cortar_pelo_pingo, _colados.cortar_pingo_engolido):
+            caixas = cortar(
+                binaria,
+                caixas,
+                escala=escala,
+                ler=lambda pedacos: classificador.classificar([c.recortar(cinza) for c in pedacos]),
+            )
 
     cruas: list[_Cru] = []
     for i_regiao, indice, desta in _tiras(caixas, regioes, escala=escala):
