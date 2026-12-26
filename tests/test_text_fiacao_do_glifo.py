@@ -181,6 +181,10 @@ class FiacaoTests(unittest.TestCase):
         """`haf`: o cinza e a altura-de-x têm de chegar até ele, e o dicionário não pode desfazê-lo."""
         self.assertEqual(_ler([N, A, ("f", 14, 25, 0, 3), E, N]), "naten")
 
+    def test_o_z_lido_dois(self) -> None:
+        """`2en`: as probabilidades e a altura-de-x têm de chegar até ele."""
+        self.assertEqual(_ler([N, ("2", 16, 20, 0, 3, "z"), E, N]), "nzen")
+
     def test_a_ligadura(self) -> None:
         desenho = [("fi", 14, 28, 0, 1), ("1", 7, 20, 0, 3), ("r", 9, 20, 0, 3), ("s", 10, 20, 0, 3), ("t", 8, 26, 0, 3), A, E]
         self.assertEqual(_ler(desenho), "firstae")

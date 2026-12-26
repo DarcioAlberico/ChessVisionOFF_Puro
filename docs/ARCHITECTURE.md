@@ -164,6 +164,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `a_redondo.py` | O `a` de um andar só, lido `o` (`ouf`, `Schworz`): a haste escurece os cantos da direita. |
 | `t_reto.py` | O `t` em cruz, lido `f`, `✝` ou `+` (`haf`, `da✝a`): não tem o gancho do `f` no alto. |
 | `eszett.py` | O `ß` do alemão, que o modelo não tem entre as classes: `daB`, `läBt`, `Wei0`. |
+| `z_dois.py` | O `z` lido `2` (`schwar2e`, `2um`): tem a altura do `x`, e o algarismo é mais alto. |
 | `trema.py` | O trema do alemão contado na imagem: dois pontos em cima da vogal (`Kõnig`, `K6nig`, `wahrend`). |
 | `acento.py` | Til contra trema, circunflexo contra agudo: a letra certa com o acento errado (S-735). |
 | `arbitro.py` | O árbitro de notação: a gramática, a continuidade e a legalidade decidem o lance disputado (S-729, S-743). |
