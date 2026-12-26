@@ -171,6 +171,7 @@ import numpy as np
 
 from ..config import DEFAULT_DPI
 from ..fontes_de_xadrez import MIN_ROTULOS_DE_EIXO, ROTULO_DE_EIXO
+from . import a_redondo as _a_redondo
 from . import acento as _acento
 from . import admissao as _admissao
 from . import arbitro as _arbitro
@@ -184,7 +185,9 @@ from . import confianca_palavra as _confianca_palavra
 from . import dicionario as _dicionario
 from . import empilhados as _empilhados
 from . import espacado as _espacado
+from . import eszett as _eszett
 from . import faixas as _faixas_mod
+from . import figurina_em_palavra as _figurina
 from . import fronteira as _fronteira
 from . import fusao as _fusao
 from . import gigantes as _gigantes
@@ -202,10 +205,13 @@ from . import paragrafos as _paragrafos
 from . import poeira as _poeira
 from . import quadros as _quadros
 from . import regioes as _regioes
+from . import t_reto as _t_reto
 from . import tesseract as _tesseract
 from . import traco as _traco
 from . import traco_vertical as _traco_vertical
+from . import trema as _trema
 from . import vizinhas as _vizinhas
+from . import z_dois as _z_dois
 from .binarizacao import binarize
 from .colados import arbitro_de_confianca
 from .folha_da_camada import FolhaDaCamada, LivroDaCamada
@@ -496,7 +502,7 @@ def segmentar(
         _poeira.sem_poeira(_boxes.caixas_de_caractere(binaria, escala=escala)), escala=escala, binaria=binaria
     )
     # **E a serifa que o scan soltou do `s`** (`isL`, `wasL`), que está dentro do retângulo dele.
-    caixas = _boxes.unir_serifas(caixas, escala=escala)
+    caixas = _boxes.unir_serifas(caixas, escala=escala, binaria=binaria)
     if empilhados:
         # **`:`, `;` e `=` são dois contornos**, e sem isto o classificador nunca vê nenhum dos
         # três inteiro -- ele responde `.` duas vezes, corretamente. Ver `text/empilhados.py`.
@@ -671,15 +677,30 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     if classificacao.caixa_alta:
         lidos = _caixa_alta.coerente(lidos, probs, grupo, i2c, sem_nomes)  # `DEFEsA`, versalete (S-731)
     xh = _caixa_alta.x_height_da_linha([c.altura for c in grupo], [c for c, _ in lidos], escala=escala)
+    lidos = _traco_vertical.eles_colados(lidos, grupo, classificacao.binaria, xh=xh)  # `wiu`, `foUowing`
+    # Antes de quem consulta o dicionário: `schwor2en` só vira `schwarzen` com o `z` no lugar.
+    lidos = _z_dois.corrigir(lidos, probs, grupo, i2c, lexico, xh=xh)  # `schwar2e`, `2um`
+    ler_pedacos = _pedacos_de(classificacao.cinza, classificacao.classificador)
+    lidos = _colados.par_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `nac6` por `nach`
+    lidos = _t_reto.corrigir(lidos, grupo, classificacao.cinza, lexico, xh=xh)  # `haf` por `hat`, no `t` em cruz
+    lidos = _a_redondo.corrigir(lidos, grupo, classificacao.cinza, lexico, xh=xh)  # `ouf` por `auf`, no `a` de um andar
     lidos = _acento.corrigir(lidos, probs, grupo, i2c, lexico)  # `näo` (S-735)
-    lidos = _colados.por_lexico(  # `tums`, `acmal` (S-732)
-        lidos, grupo, classificacao.binaria, lexico, sem_nomes, _pedacos_de(classificacao.cinza, classificacao.classificador), xh=xh
-    )
+    # Depois do acento, que pula a palavra com caixa de duas letras: antes dele, `atuação` saía `atuaçäo`.
+    lidos = _colados.haste_colada(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `Bhck`, `smdy`, `agamst`
+    lidos = _colados.m_alto(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `me` por `the`, `omer` por `other`
+    lidos = _colados.acento_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `niát` por `nicht`
+    lidos = _figurina.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `s♔warz`, `♔is`
+    lidos = _colados.por_lexico(lidos, grupo, classificacao.binaria, lexico, sem_nomes, ler_pedacos, xh=xh)  # `tums` (S-732)
     if lexico:
         # **Por último entre as correções da imagem**: as de geometria mudam a palavra que o dicionário vai julgar.
         lidos = _dicionario.corrigir(lidos, probs, grupo, i2c, lexico)
+    # Depois do dicionário, cuja lista em alemão perdeu os tremas: ele troca `über` por `ober`.
+    lidos = _trema.corrigir(lidos, probs, grupo, i2c, classificacao.binaria, classificacao.cinza, lexico, xh=xh)  # `Kõnig`, `K6nig`
+    lidos = _eszett.corrigir(lidos, grupo, lexico, xh=xh)  # `daB`, `läBt`: depois do trema, que a palavra precisa ter
     # Daqui em diante `probs` não casa mais com as caixas: duas delas podem virar uma.
     caixas, lidos = _ligadura.corrigir(lidos, grupo)  # `fi1rst` (S-733)
+    if lexico:
+        lidos = _traco_vertical.um_em_palavra(lidos, caixas, lexico, xh=xh)  # `p1ay`, `Mõg1idikeit`
     if classificacao.marca_fina:
         caixas, lidos = _marca_fina.aspas(lidos, caixas)  # `(tail`, `rook''` (S-734)
     lidos = _fronteira.corrigir(lidos, caixas, classificacao.binaria, lexico, sem_nomes, xh=xh)  # `ofthe` (S-732)
@@ -745,7 +766,7 @@ def _cru_do_grupo(
 def _pedacos_de(
     cinza: np.ndarray, classificador: object
 ) -> Callable[[Sequence[_boxes.Caixa]], list[list[tuple[str, float]]]]:
-    """Caixas -> os dois melhores `(caractere, probabilidade)` de cada uma, para `colados.por_lexico`."""
+    """Caixas -> os dois melhores `(caractere, probabilidade)` de cada uma, para quem corta uma caixa (`colados.por_lexico`, `haste_colada`)."""
 
     def ler(caixas: Sequence[_boxes.Caixa]) -> list[list[tuple[str, float]]]:
         recortes = [c.recortar(cinza) for c in caixas]
@@ -868,12 +889,14 @@ def linhas_do_glifo(
         )
         # **E o `i` colado pela serifa**, que o separador não vê (a caixa não é larga o bastante): o pingo solto
         # dentro dela aponta a haste, e o classificador confirma que o pedaço é `i`. Ver `colados.cortar_pelo_pingo`.
-        caixas = _colados.cortar_pelo_pingo(
-            binaria,
-            caixas,
-            escala=escala,
-            ler=lambda pedacos: classificador.classificar([c.recortar(cinza) for c in pedacos]),
-        )
+        # O pingo que já veio dentro da caixa (`in` lido `m`, `li` lido `h`) é de `cortar_pingo_engolido`.
+        for cortar in (_colados.cortar_pelo_pingo, _colados.cortar_pingo_engolido):
+            caixas = cortar(
+                binaria,
+                caixas,
+                escala=escala,
+                ler=lambda pedacos: classificador.classificar([c.recortar(cinza) for c in pedacos]),
+            )
 
     cruas: list[_Cru] = []
     for i_regiao, indice, desta in _tiras(caixas, regioes, escala=escala):

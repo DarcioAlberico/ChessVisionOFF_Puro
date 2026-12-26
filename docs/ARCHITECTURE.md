@@ -122,7 +122,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `leitor.py` | **A fachada.** `ler_pagina` faz a página inteira: linhas, colunas, blocos e a montagem. É quem chama todo o resto, e o único que a interface e os CLIs importam. |
 | `boxes.py` · `linhas.py` · `colunas.py` | Da imagem para a geometria: caixas de caractere, a linha que as reúne e a coluna que as linhas formam. |
 | `modelo.py` · `classes.py` · `recognizer.py` | O classificador de caractere: os pesos pinados ao `char_meta.json`, as 314 classes e o leitor de faixa. |
-| `leitura_de_linha.py` · `colados.py` · `empilhados.py` | Ler a linha em vez do caractere (S-188), separar glifo colado (S-186) e desempilhar o que a binarização juntou. |
+| `leitura_de_linha.py` · `colados.py` · `empilhados.py` | Ler a linha em vez do caractere (S-188), separar glifo colado (S-186; o `ch` que sai `c6`, em `par_largo`) e desempilhar o que a binarização juntou. |
 | `dicionario.py` · `lexico.py` | O léxico que **desempata** entre os candidatos do modelo, e nunca aproxima da palavra mais parecida (S-209). |
 | `caixa_alta.py` · `traco.py` · `italico.py` · `negrito.py` · `numero.py` · `notacao.py` | As correções que dependem do que a letra **é**: altura, proporção, pendor, peso da fonte, dígito e lance. |
 | `paragrafos.py` · `grade.py` · `tabela.py` | O que a página tem além de prosa: parágrafo, grade de exercício e tabela. O texto girado (S-197) não é lido na página: a decisão de ângulo mora no `cli/texto_vertical.py`, que a mede (S-855). |
@@ -161,6 +161,11 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `guarda_de_leitura.py` | A folha que saiu vazia avisa: a densidade de leitura (S-710). |
 | `admissao.py` | A admissão de folha ao ouro sem rodar OCR nenhum: a camada só é referência quando é a tinta (S-702). |
 | `ouro.py` | O ouro da régua da prosa: que livros e que folhas medem, e em que split (S-702). |
+| `a_redondo.py` | O `a` de um andar só, lido `o` (`ouf`, `Schworz`): a haste escurece os cantos da direita. |
+| `t_reto.py` | O `t` em cruz, lido `f`, `✝` ou `+` (`haf`, `da✝a`): não tem o gancho do `f` no alto. |
+| `eszett.py` | O `ß` do alemão, que o modelo não tem entre as classes: `daB`, `läBt`, `Wei0`. |
+| `z_dois.py` | O `z` lido `2` (`schwar2e`, `2um`): tem a altura do `x`, e o algarismo é mais alto. |
+| `trema.py` | O trema do alemão contado na imagem: dois pontos em cima da vogal (`Kõnig`, `K6nig`, `wahrend`). |
 | `acento.py` | Til contra trema, circunflexo contra agudo: a letra certa com o acento errado (S-735). |
 | `arbitro.py` | O árbitro de notação: a gramática, a continuidade e a legalidade decidem o lance disputado (S-729, S-743). |
 | `bancada_prosa.py` | A bancada da régua da prosa: uma folha, a referência montada, e cada motor lendo a mesma imagem (S-706, S-713). |
@@ -170,6 +175,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `dado_corrigido.py` | A correção humana como dado, sem contaminar nada (S-762). |
 | `degradacao.py` | Escaneamento simulado de uma folha digital, sem mexer na geometria (S-704). |
 | `espacado.py` | O texto espaçado (*gesperrt*), que é ênfase e não são letras soltas (S-744). |
+| `figurina_em_palavra.py` | As letras coladas que saíam figurina dentro de palavra: `s♔warz` por `schwarz`, `♔ith` por `with`. |
 | `fronteira.py` | O espaço que o vão entre as caixas não mostra, e o léxico como árbitro dele (S-732). |
 | `ligadura.py` | A ligadura sem o `1` a mais (S-733): `first` saía `fi1rst`, `flee` saía `f1ee`, e `This`, `TThis`. |
 | `lingua.py` | A língua do livro: detectada pelas palavras funcionais das primeiras folhas lidas, e a escolhida à mão vence (S-723). |

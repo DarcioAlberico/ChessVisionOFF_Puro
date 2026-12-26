@@ -32,9 +32,11 @@ borda é o fim do próprio glifo, e cortar ali produz um pedaço vazio.
 from __future__ import annotations
 
 import logging
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from typing import Literal, Protocol
 
+import cv2
 import numpy as np
 
 from .boxes import CAIXA_CURTA, VAO_MAXIMO_DO_PINGO, Caixa, altura_de_letra
@@ -221,6 +223,95 @@ acima dela a coluna entre os dois está vazia. O topo fica de fora pelo mesmo mo
 HASTE_CHEIA = 0.8
 """Que fração da faixa uma coluna tem de ter de tinta para ser haste."""
 
+PINGO_ENGOLIDO = True
+"""Se `cortar_pingo_engolido` corta. `False` volta à leitura de antes de 2026-12-26."""
+
+CONFIANCA_DO_I = 0.75
+"""O que o classificador tem de dar ao pedaço com o pingo. O `ó` de `após` cortado ao meio dá 0,44, e o `ij` holandês 0,46."""
+
+CONFIANCA_DO_LADO = 0.35
+"""O mínimo para a letra ao lado. O `N` de `NP)` com um cisco em cima, cortado ao meio, dá `a` com 0,28."""
+
+CERTEZA_DO_SINAL = 0.9
+"""Daqui para cima, a caixa lida inteira como letra de acento ou de pingo é essa letra, e o sinal é dela: o `á` dá 0,99, o
+`j`, 0,99, e o `wi` lido `é`, 0,5. O `u` acentuado não tem piso: a haste dele, com o acento, passa por `i` (`Moscú`)."""
+
+ALTURA_DO_I = 1.4
+"""A altura do `i` com o pingo, em alturas de x (1,36 a 1,55 no `Excelling`).
+
+**Serve à folha em que a mediana não é a altura de x.** Na 164 do `Excelling`, cheia de lance, ela é a da maiúscula (29 px
+contra 22), e o `li` de `life`, de 30 px, parecia letra comum."""
+
+LADO_DE_LETRA = 0.25
+"""A largura mínima da letra ao lado, em alturas de x. Menos que isso é a serifa do próprio `i` (0,05 a 0,19)."""
+
+
+HASTE_COLADA = True
+"""A reversão de `haste_colada`."""
+
+PARES_DE_HASTE = {
+    **{(haste, "a"): "la" for haste in "l1I]|."},
+    **{(haste, "n"): "in" for haste in "ij"},
+    **{("t", letra): f"t{letra}" for letra in "aeu"},
+}
+"""`(haste, letra baixa)` -> o par. **A haste sem serifa em cima não tem classe certa**: esticada, é `]`, `1` ou `.`."""
+
+LADO_DO_PAR = 1.2
+"""Largura e altura mínimas da caixa, em alturas de x. O `h` de verdade mede de 0,8 a 1,2 de largura, e o `la`, de 1,26 a 1,67."""
+
+LARGURA_DO_PAR = 2.2
+"""O teto: daí para cima são três letras (`kne`, `thr`)."""
+
+FAIXA_DO_VAO = (0.2, 0.75)
+"""Onde fica o vão depois da haste, em alturas de x a partir da esquerda. A barriga do `a`, onde `vale` cortava, vem depois."""
+
+TINTA_DO_VAO = 0.12
+"""Fração da altura com tinta na coluna do vão: a serifa que cola tem de 0,03 a 0,10."""
+
+CERTEZA_DA_LETRA = 0.95
+"""O que o classificador tem de dar à letra baixa. Nos 46 pares de 96 folhas ele dá de 0,96 a 1,00."""
+
+M_ALTO = True
+"""A reversão de `m_alto`: `me` por `the`, `omer` por `other`."""
+
+PARES_DO_M_ALTO = {"th": "th", "fh": "th", "rp": "rp", "tu": "tu", "ta": "ta"}
+"""O que os pedaços têm de dizer. O `t` borrado sai `f`, e `fh` não é par de letras de palavra nenhuma daqui."""
+
+ALTURA_DO_M_ALTO = 1.15
+"""Em alturas-de-x. O `m` inteiro tem 1,0; o `th` colado, de 1,4 a 1,7."""
+
+CERTEZA_DO_M_ALTO = 0.6
+"""Probabilidade mínima do pior pedaço. Baixa porque a altura já nega o `m`: o de verdade que é alto, por trazer o pingo do
+`i` vizinho, sai `m` ou `tn` dos pedaços, e nunca um destes pares (2026-12-26, 202 caixas em 96 folhas)."""
+
+ACENTO_LARGO = True
+"""A reversão de `acento_largo`: `niát` por `nicht`, `noó` por `noch`."""
+
+LARGURA_DO_ACENTO_LARGO = (1.5, 2.4)
+"""Em alturas-de-x. Em 98 folhas de 13 livros a letra acentuada de verdade vai até 1,27, e o `ch` colado, de 1,53 a 2,15.
+Entre os dois só há o `Iá''ufer` (`Läufer`), que não é par nenhum daqui. Acima de 2,4 é resto de diagrama."""
+
+ALTURA_DO_ACENTO_LARGO = (1.2, 1.75)
+"""Em alturas-de-x: a haste do `h`."""
+
+PARES_DO_ACENTO = {"ch": "ch", "eh": "eh", "éh": "eh"}
+
+CERTEZA_DO_H = 0.2
+"""Para `ch` e `eh`. Baixa porque a largura já nega a letra acentuada: em 98 folhas foram 191 trocas, nenhuma em palavra que
+estivesse certa."""
+
+PAR_LARGO = True
+"""A reversão de `par_largo`: `nac6` por `nach`, `shodd` por `should`."""
+
+LARGURA_DO_PAR_LARGO = (1.4, 2.4)
+"""Em alturas-de-x. O `d` tem até 1,1, e o `+`, até 1,5."""
+
+CERTEZA_DO_CH = 0.8
+"""Do pior pedaço. Em 170 folhas de 19 livros o `ch` impresso dá de 0,83 a 0,99, e lance nenhum dá `ch` (2026-12-26)."""
+
+CABEM_TRES = (1.8, 0.6)
+"""Acima desta largura cabem três letras (`fatal`, que saía `faul`), e o par do dicionário precisa desta certeza."""
+
 
 def _apertar(binaria: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> Caixa | None:
     """A caixa justa à tinta dentro do retângulo, ou `None` se não houver tinta."""
@@ -299,6 +390,91 @@ def cortar_pelo_pingo(
     return saida
 
 
+def cortar_pingo_engolido(
+    binaria: np.ndarray,
+    caixas: Sequence[Caixa],
+    *,
+    escala: int,
+    ler: Callable[[Sequence[Caixa]], list[tuple[str, float]]],
+) -> list[Caixa]:
+    """O mesmo corte de `cortar_pelo_pingo`, para o pingo que já veio **dentro** da caixa colada (2026-12-26).
+
+    `unir_pingos` dá o pingo à caixa debaixo dele, e quando essa caixa é um par (`in`, `ti`, `li`) o pingo deixa de
+    estar solto. O par chega inteiro ao classificador, que lê `m`, `fi`, `h`: `life` vira `hfe`, `possibilities`
+    `possibihfies`. São umas 440 caixas em 96 folhas de 14 livros, quase todas do `Excelling at Chess Calculation`.
+
+    O pingo aqui é um componente solto da tinta da caixa, pequeno e acima da altura de x. **Um só**: dois são o trema.
+    O corte vale quando o pedaço do pingo é lido `i` ou `j` com `CONFIANCA_DO_I`, e o que sobra dos lados, letra. O `i`
+    do lado, que não tem pingo, só conta com a mesma confiança, e se o classificador estiver mais certo dele do que da caixa inteira.
+    """
+    if not PINGO_ENGOLIDO or not caixas or escala <= 0:
+        return list(caixas)
+    da_folha = altura_de_letra(list(caixas), escala=escala)
+    saida: list[Caixa] = []
+    for caixa in caixas:
+        mediana = da_folha if caixa.altura >= 1.1 * da_folha else int(round(caixa.altura / ALTURA_DO_I))
+        pingo = _pingo_de_dentro(binaria, caixa, mediana)
+        cortada = _pedacos_pelo_pingo(binaria, caixa, pingo, mediana) if pingo is not None else None
+        if cortada is None:
+            saida.append(caixa)
+            continue
+        esquerda, meio, direita = cortada
+        lados = [lado for lado in (esquerda, direita) if lado is not None]
+        if any(lado.largura < LADO_DE_LETRA * mediana for lado in lados):
+            saida.append(caixa)
+            continue
+        inteira, *partes = ler([caixa, *(pedaco for pedaco in cortada if pedaco is not None)])
+        if _vale_o_corte(inteira, partes, i_meio=int(esquerda is not None)):
+            saida.extend(pedaco for pedaco in cortada if pedaco is not None)
+        else:
+            saida.append(caixa)
+    return saida
+
+
+def _vale_o_corte(inteira: tuple[str, float], partes: Sequence[tuple[str, float]], *, i_meio: int) -> bool:
+    """A leitura das partes desmente a da caixa inteira? `i_meio` é a parte do pingo. Ver `cortar_pingo_engolido`.
+
+    **Se as duas dizem o mesmo, fica a caixa**: a classe `ri` do modelo já lê o par, e cortar só mudaria as medidas da
+    linha -- no Karpov, `Smyslov` perdia a maiúscula por causa de um `ri` certo na mesma linha.
+    """
+    letra, certeza = inteira
+    if "".join(lido for lido, _ in partes) == letra:
+        return False
+    base = unicodedata.normalize("NFD", letra)
+    acentuada = base != letra
+    if (acentuada and base[0] in "uU") or (certeza >= CERTEZA_DO_SINAL and (acentuada or letra in LETRAS_DE_PINGO)):
+        return False
+    for i, (lido, conf) in enumerate(partes):
+        de_pingo = lido in LETRAS_DE_PINGO
+        if i == i_meio:
+            aceita = de_pingo and conf >= CONFIANCA_DO_I
+        elif de_pingo:
+            aceita = conf >= CONFIANCA_DO_I and conf > certeza
+        else:
+            aceita = lido.isalpha() and conf >= CONFIANCA_DO_LADO
+        if not aceita:
+            return False
+    return True
+
+
+def _pingo_de_dentro(binaria: np.ndarray, caixa: Caixa, mediana: int) -> Caixa | None:
+    """O único componente da caixa com tamanho e altura de pingo, ou `None` se não há nenhum ou há mais de um."""
+    if caixa.altura > 2.2 * mediana or mediana < 8 or not 0.55 * mediana <= caixa.largura <= 3 * mediana:
+        return None
+    tinta = (caixa.recortar(binaria) > 0).astype(np.uint8)
+    _n, _rotulos, medidas, _centros = cv2.connectedComponentsWithStats(tinta, connectivity=8)
+    teto = caixa.altura - 0.85 * mediana
+    pingos = [
+        (int(x), int(y), int(largura), int(altura))
+        for x, y, largura, altura, area in medidas[1:]
+        if max(largura, altura) <= 0.5 * mediana and y + altura <= teto and area >= 4
+    ]
+    if len(pingos) != 1:
+        return None
+    x, y, largura, altura = pingos[0]
+    return Caixa(caixa.x1 + x, caixa.y1 + y, caixa.x1 + x + largura, caixa.y1 + y + altura)
+
+
 def _apoiado_numa_linha(pingo: Caixa, x1: np.ndarray, x2: np.ndarray, y2: np.ndarray, mediana: int) -> bool:
     """O ponto tem letra ao lado com o pé na altura dele? Então é pontuação na linha de base, e não pingo.
 
@@ -361,6 +537,206 @@ def _pedacos_pelo_pingo(
         return None
     meio = Caixa(min(haste.x1, pingo.x1), min(haste.y1, pingo.y1), max(haste.x2, pingo.x2), max(haste.y2, pingo.y2))
     return esquerda, meio, direita
+
+
+def haste_colada(
+    lidos: Sequence[tuple[str, float]],
+    caixas: Sequence[Caixa],
+    binaria: np.ndarray,
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+) -> list[tuple[str, float]]:
+    """`la`, `ta`, `tu` ou `in` no lugar da letra larga que o par colado parecia: `Bhck`, `smdy`, `agamst` (2026-12-26).
+
+    A haste e a letra baixa coladas pela serifa do pé, esticadas para 32x32, são um `h` ou um `m`. `por_lexico` não as
+    separa: o corte dele é a coluna de menos tinta do miolo, que é a barriga do `a`. Aqui o corte é o primeiro vão
+    **depois da haste**, e a prova é tripla: a caixa é alta e larga demais para uma letra, a esquerda tem a altura da
+    haste e a direita a de x, e a direita sozinha é lida com `CERTEZA_DA_LETRA`. O `h` de verdade cortado ali não dá
+    `a` nem `n`. O `in` é o do pingo que encostou na haste, que `cortar_pingo_engolido` não vê.
+
+    O resultado fica numa caixa só, como a ligadura.
+    """
+    saida = list(lidos)
+    if not HASTE_COLADA or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+    achados: list[int] = []
+    pedacos: list[Caixa] = []
+    for k, caixa in enumerate(caixas):
+        par = _haste_e_letra(binaria, caixa, xh)
+        if par is not None:
+            achados.append(k)
+            pedacos.extend(par)
+    lidas = ler_pedacos(pedacos) if pedacos else []
+    if len(lidas) != len(pedacos):
+        return saida
+    for k, haste, letra in zip(achados, lidas[::2], lidas[1::2], strict=True):
+        par_lido = PARES_DE_HASTE.get((haste[0][0], letra[0][0]))
+        if par_lido is not None and letra[0][1] >= CERTEZA_DA_LETRA:
+            saida[k] = (par_lido, min(haste[0][1], letra[0][1]))
+    return saida
+
+
+def _haste_e_letra(binaria: np.ndarray, caixa: Caixa, xh: float) -> tuple[Caixa, Caixa] | None:
+    """A caixa cortada no primeiro vão depois da haste, ou `None` se os pedaços não têm altura de haste e de letra baixa."""
+    if caixa.altura < LADO_DO_PAR * xh or not LADO_DO_PAR * xh <= caixa.largura <= LARGURA_DO_PAR * xh:
+        return None
+    coluna = (caixa.recortar(binaria) > 0).sum(axis=0)
+    de = max(1, int(FAIXA_DO_VAO[0] * xh))
+    trecho = coluna[de : int(FAIXA_DO_VAO[1] * xh)]
+    if not trecho.size or trecho.min() > TINTA_DO_VAO * caixa.altura:
+        return None
+    corte = caixa.x1 + de + int(trecho.argmin())
+    haste = _apertar(binaria, caixa.x1, caixa.y1, corte, caixa.y2)
+    letra = _apertar(binaria, corte, caixa.y1, caixa.x2, caixa.y2)
+    if haste is None or letra is None or haste.altura < LADO_DO_PAR * xh or letra.altura >= LADO_DO_PAR * xh:
+        return None
+    return haste, letra
+
+
+def m_alto(
+    lidos: Sequence[tuple[str, float]],
+    caixas: Sequence[Caixa],
+    binaria: np.ndarray,
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+) -> list[tuple[str, float]]:
+    """`th` no lugar do `m` alto demais: `me` por `the`, `omer` por `other`, `wim` por `with` (2026-12-26).
+
+    O `th` colado, esticado para 32x32, é um `m`, e o dicionário não o acusa: `me`, `mat`, `men` e `mere` existem. Quem
+    acusa é a altura, que o `m` não tem. Cortada em cada vale (`figurina_em_palavra.leituras_da_caixa`), a caixa só muda
+    quando a melhor leitura dos pedaços é um par de `PARES_DO_M_ALTO`. O `+` colado a uma minúscula é o mesmo `th`
+    (`+is`). O resultado fica numa caixa só, como a ligadura.
+    """
+    saida = list(lidos)
+    if not M_ALTO or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+
+    from .figurina_em_palavra import leituras_da_caixa
+
+    for k, (char, _) in enumerate(lidos):
+        caixa = caixas[k]
+        if char not in ("m", "+") or caixa.altura < ALTURA_DO_M_ALTO * xh:
+            continue
+        if char == "+" and not _abre_minuscula(lidos, caixas, k, xh):
+            continue
+        leituras = leituras_da_caixa(caixa, binaria, ler_pedacos, xh=xh, abre_a_palavra=False)
+        if leituras and leituras[0][0] >= CERTEZA_DO_M_ALTO and leituras[0][1] in PARES_DO_M_ALTO:
+            saida[k] = (PARES_DO_M_ALTO[leituras[0][1]], leituras[0][0])
+    return saida
+
+
+def acento_largo(
+    lidos: Sequence[tuple[str, float]],
+    caixas: Sequence[Caixa],
+    binaria: np.ndarray,
+    lexico: frozenset[str],
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+) -> list[tuple[str, float]]:
+    """`ch` no lugar da letra acentuada larga demais: `niát` por `nicht`, `noó` por `noch`, `stáende` por `stehende` (2026-12-26).
+
+    O `ch` colado, esticado para 32x32, é um `á`: a haste do `h` faz o acento. A largura desmente, porque letra acentuada
+    nenhuma tem 1,5 altura-de-x. A caixa é cortada em cada vale; valem `ch` e `eh`, ou então duas letras quase certas
+    (`Capálanca` -> `Capablanca`). Quando os pedaços não dizem nada, `ch` só entra se a palavra passar a existir.
+    O resultado fica numa caixa só, como a ligadura.
+    """
+    saida = list(lidos)
+    if not ACENTO_LARGO or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+    largos = [k for k, (char, _) in enumerate(lidos) if _acentuada(char) and _larga_demais(caixas[k], xh)]
+    if not largos:
+        return saida
+
+    from .dicionario import palavras
+    from .figurina_em_palavra import leituras_da_caixa
+    from .palavras_curtas import conhecida_ou_curta
+
+    for inicio, fim in palavras(caixas, lidos):
+        for k in (k for k in largos if inicio <= k < fim):
+            leituras = leituras_da_caixa(caixas[k], binaria, ler_pedacos, xh=xh, abre_a_palavra=False)
+            prob, par = next(((p, PARES_DO_ACENTO[t]) for p, t in leituras if t in PARES_DO_ACENTO), (0.0, ""))
+            if prob >= CERTEZA_DO_H:
+                saida[k] = (par, prob)
+            elif leituras and leituras[0][0] >= CERTEZA_DA_LETRA and len(leituras[0][1]) <= 2 and leituras[0][1].isascii():
+                saida[k] = (leituras[0][1], leituras[0][0])
+            elif conhecida_ou_curta("".join("ch" if n == k else saida[n][0] for n in range(inicio, fim)), lexico):
+                saida[k] = ("ch", lidos[k][1])
+    return saida
+
+
+def par_largo(
+    lidos: Sequence[tuple[str, float]],
+    caixas: Sequence[Caixa],
+    binaria: np.ndarray,
+    lexico: frozenset[str],
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+) -> list[tuple[str, float]]:
+    """O par colado que sai `d`, `+` ou casa: `nac6`, `nid` por `nicht`, `s+on` por `schon`, `shodd` por `should` (2026-12-26).
+
+    É o irmão de `acento_largo` para as outras classes em que o par cai. A casa (`c6`, `f3`) é uma classe só, e larga de
+    verdade: quem a separa do `ch` são os pedaços, que no lance não dizem `ch`. Os outros pares só entram na palavra de
+    letras que passa a existir com eles. O resultado fica numa caixa só, como a ligadura.
+    """
+    saida = list(lidos)
+    if not PAR_LARGO or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+    largos = [k for k, (char, _) in enumerate(lidos) if _par_possivel(char) and _larga_demais(caixas[k], xh, LARGURA_DO_PAR_LARGO)]
+    if not largos:
+        return saida
+
+    from .dicionario import palavras
+    from .figurina_em_palavra import leituras_da_caixa
+    from .palavras_curtas import conhecida_ou_curta
+
+    for inicio, fim in palavras(caixas, lidos):
+        for k in (k for k in largos if inicio <= k < fim):
+            antes, depois = ("".join(c for c, _ in p) for p in (saida[inicio:k], saida[k + 1 : fim]))
+            if not any(c.islower() for c in antes[-1:] + depois[:1]) and not antes[-1:].isupper():
+                continue
+            leituras = leituras_da_caixa(caixas[k], binaria, ler_pedacos, xh=xh, abre_a_palavra=False)
+            prob = max((p for p, t in leituras if t == "ch"), default=0.0)
+            if prob >= CERTEZA_DO_CH:
+                saida[k] = ("ch", prob)
+                continue
+            letras = sum(c.isalpha() for c in antes + depois)
+            if letras < 2 or any(c.isdigit() for c in antes + depois) or conhecida_ou_curta(f"{antes}{lidos[k][0]}{depois}", lexico):
+                continue
+            if len(lidos[k][0]) == 2 and len(antes) <= 2 and not depois[:1].isalpha():  # `Tae1`, `Sbd7`
+                continue
+            minimo = CABEM_TRES[1] if caixas[k].largura > CABEM_TRES[0] * xh else 0.0
+            for prob, par in leituras:
+                if prob >= minimo and len(par) == 2 and par.isascii() and par.isalpha() and conhecida_ou_curta(f"{antes}{par}{depois}", lexico):
+                    saida[k] = (par, prob)
+                    break
+    return saida
+
+
+def _par_possivel(char: str) -> bool:
+    """`d`, `+`, ou a classe que é uma casa."""
+    return char in ("d", "+") or (len(char) == 2 and char[0] in "abcdefgh" and char[1] in "12345678")
+
+
+def _acentuada(char: str) -> bool:
+    return len(char) == 1 and char.islower() and unicodedata.decomposition(char) != ""
+
+
+def _larga_demais(caixa: Caixa, xh: float, largura: tuple[float, float] = LARGURA_DO_ACENTO_LARGO) -> bool:
+    return (
+        largura[0] * xh <= caixa.largura <= largura[1] * xh
+        and ALTURA_DO_ACENTO_LARGO[0] * xh <= caixa.altura <= ALTURA_DO_ACENTO_LARGO[1] * xh
+    )
+
+
+def _abre_minuscula(lidos: Sequence[tuple[str, float]], caixas: Sequence[Caixa], k: int, xh: float) -> bool:
+    """A caixa seguinte é uma minúscula encostada? O `+` do xeque tem espaço ou pontuação depois."""
+    if k + 1 >= len(caixas) or not lidos[k + 1][0].islower():
+        return False
+    return 0 <= caixas[k + 1].x1 - caixas[k].x2 + 0.2 * xh <= 0.5 * xh
 
 
 def _apertada(binaria: np.ndarray, caixa: Caixa) -> Caixa:
@@ -483,6 +859,7 @@ __all__ = [
     "AUTO",
     "FAIXA_DA_HASTE",
     "GANHO_MINIMO",
+    "HASTE_COLADA",
     "HASTE_CHEIA",
     "LETRAS_DE_PINGO",
     "Arbitro",
@@ -494,8 +871,12 @@ __all__ = [
     "PADRAO",
     "POR_LEXICO",
     "SEMPRE",
+    "acento_largo",
     "arbitro_de_confianca",
     "cortar_pelo_pingo",
+    "cortar_pingo_engolido",
+    "haste_colada",
+    "m_alto",
     "partir",
     "por_lexico",
     "separar",
