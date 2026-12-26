@@ -2,7 +2,7 @@
  "limiar": 0.8,
  "gramas": 5,
  "min_tokens": 60,
- "total": 38,
+ "total": 37,
  "pares": [
   {
    "a": "src/chess_diagram_ocr/importacao_de_imagens.py::Lote.to_dict",
@@ -21,9 +21,9 @@
   },
   {
    "a": "src/chess_diagram_ocr/text/pagina.py::BlocoDeTexto.para_json",
-   "linha_a": 720,
+   "linha_a": 739,
    "b": "src/chess_diagram_ocr/text/pagina.py::BlocoDeTarja.para_json",
-   "linha_b": 861,
+   "linha_b": 888,
    "semelhanca": 0.959,
    "proposito": "forma igual e campos de cada um: o somador de contadores de dois tipos sem relação (censo de livros e envio à quarentena), e o para_json de dois blocos irmãos da página; juntar seria um ajudante que só repete o for"
   },
@@ -52,7 +52,7 @@
   },
   {
    "a": "src/chess_diagram_ocr/detection_census.py::DetectionCensus.as_dict",
-   "linha_a": 358,
+   "linha_a": 360,
    "b": "src/chess_diagram_ocr/side_survey.py::SideSurvey.as_dict",
    "linha_b": 125,
    "semelhanca": 0.935,
@@ -136,9 +136,9 @@
   },
   {
    "a": "src/chess_diagram_ocr/ui/editor_model.py::DiagramEditorModel.apply_placement",
-   "linha_a": 393,
+   "linha_a": 410,
    "b": "src/chess_diagram_ocr/ui/editor_model.py::DiagramEditorModel.set_side",
-   "linha_b": 402,
+   "linha_b": 419,
    "semelhanca": 0.87,
    "proposito": "S-864: dois campos da edição (posição e vez), cada um com o seu efeito no item; o que se repete é o índice limitado"
   },
@@ -193,6 +193,14 @@
    "proposito": "S-857: os parse_args dos CLIs ja leem as opcoes comuns de cli/__init__.py; o que sobra e a forma do argparse, com opcoes proprias de cada comando"
   },
   {
+   "a": "src/chess_diagram_ocr/cli/field.py::parse_args",
+   "linha_a": 69,
+   "b": "src/chess_diagram_ocr/cli/games.py::parse_args",
+   "linha_b": 98,
+   "semelhanca": 0.836,
+   "proposito": "S-857: os parse_args dos CLIs ja leem as opcoes comuns de cli/__init__.py; o que sobra e a forma do argparse, com opcoes proprias de cada comando"
+  },
+  {
    "a": "src/chess_diagram_ocr/cli/texto_duas_linhas.py::parse_args",
    "linha_a": 274,
    "b": "src/chess_diagram_ocr/cli/texto_linha.py::parse_args",
@@ -215,14 +223,6 @@
    "semelhanca": 0.833
   },
   {
-   "a": "src/chess_diagram_ocr/cli/games.py::parse_args",
-   "linha_a": 90,
-   "b": "src/chess_diagram_ocr/cli/provenance.py::parse_args",
-   "linha_b": 53,
-   "semelhanca": 0.83,
-   "proposito": "S-857: os parse_args dos CLIs ja leem as opcoes comuns de cli/__init__.py; o que sobra e a forma do argparse, com opcoes proprias de cada comando"
-  },
-  {
    "a": "src/chess_diagram_ocr/cli/experiment.py::parse_args",
    "linha_a": 22,
    "b": "src/chess_diagram_ocr/cli/texto_export_onnx.py::parse_args",
@@ -231,9 +231,9 @@
   },
   {
    "a": "src/chess_diagram_ocr/cli/games.py::parse_args",
-   "linha_a": 90,
-   "b": "src/chess_diagram_ocr/cli/review.py::parse_args",
-   "linha_b": 44,
+   "linha_a": 98,
+   "b": "src/chess_diagram_ocr/cli/provenance.py::parse_args",
+   "linha_b": 53,
    "semelhanca": 0.817,
    "proposito": "S-857: os parse_args dos CLIs ja leem as opcoes comuns de cli/__init__.py; o que sobra e a forma do argparse, com opcoes proprias de cada comando"
   },
@@ -259,14 +259,6 @@
    "linha_b": 226,
    "semelhanca": 0.811,
    "proposito": "S-864: o rodapé sem botão padrão mora em qt/tabela.rodape_sem_botao_padrao; sobram os botões e as dicas de cada diálogo"
-  },
-  {
-   "a": "src/chess_diagram_ocr/cli/field.py::parse_args",
-   "linha_a": 69,
-   "b": "src/chess_diagram_ocr/cli/games.py::parse_args",
-   "linha_b": 90,
-   "semelhanca": 0.809,
-   "proposito": "S-857: os parse_args dos CLIs ja leem as opcoes comuns de cli/__init__.py; o que sobra e a forma do argparse, com opcoes proprias de cada comando"
   },
   {
    "a": "src/chess_diagram_ocr/cli/evaluate.py::parse_args",

@@ -91,8 +91,7 @@ parte deles. O roadmap remove a premissa em vez de consertar cada ator.
    de esquema mais novo, como começo do zero, e o gravador seguinte escreve o vazio por cima:
    `settings.json`, `revisao.json`, `placar.json`, o estudo da sala, a fila de revisão, o lote de importação
    e as folhas do caderno do texto. O cache de posições, que não é arquivo do dono mas custa uma hora, faz o
-   mesmo: esvazia-se quando o conjunto de bases *parece* diferente. O incidente de 2026-10-18, com ~9.810
-   linhas apagadas do cache, é esta premissa. **Remoção:** um tipo de leitura com três estados (lido,
+   mesmo: esvazia-se quando o conjunto de bases *parece* diferente. **Remoção:** um tipo de leitura com três estados (lido,
    ilegível, de esquema futuro), e o ilegível trava a gravação (S-812, S-896); o cache nunca apaga ao abrir
    (S-806).
 2. **"O resultado assíncrono é da página N."** A janela marca a leitura e a detecção só pela página, a aba
@@ -156,7 +155,7 @@ A ordem segue "faça primeiro o que ajuda todas as fases seguintes" e, depois, o
 | fase | tema | itens | por que nesta posição |
 |---|---|---|---|
 | 110 | Alavancas | S-800 a S-805, S-874, S-906 | toda fase seguinte usa a borda (queda vira log), as catracas e a `TarefaAdiada`; a S-874 é a premissa 6 do lado do processo de trabalho |
-| 111 | Caches e índices que não se apagam sozinhos | S-806 a S-809 | é o defeito que já custou uma hora de varredura (2026-10-18), e um `--census` o repete |
+| 111 | Caches e índices que não se apagam sozinhos | S-806 a S-809 | o cache custa uma hora de varredura, e um `--census` o apaga |
 | 112 | Arquivos do dono e a identidade do livro | S-810 a S-817, S-827, S-878, S-892, S-896, S-897, S-905, S-908 | a mesma premissa nos arquivos do dono; a S-827 (a identidade do livro) e a S-812 (o tipo que todos usam) vêm primeiro |
 | 113 | Escritas idempotentes e saídas corretas | S-818 a S-822, S-876, S-877, S-879, S-899 | rodar duas vezes ou cair no meio termina no mesmo estado; e o que sai (PGN, EPUB, DOCX, legenda casada, solução de tática) é o que o livro diz |
 | 114 | A tela e o editor sabem de onde veio cada resultado | S-823 a S-826, S-828, S-829, S-875, S-882, S-883, S-887, S-888, S-891, S-893, S-894, S-910 | contamina o dataset em silêncio; depende da `TarefaAdiada` (S-805) |

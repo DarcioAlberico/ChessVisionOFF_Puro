@@ -7,8 +7,10 @@ posição bate, e o teto por par.
 
 from __future__ import annotations
 
+import ast
 import bz2
 import gzip
+import hashlib
 import json
 import os
 import tempfile
@@ -23,6 +25,7 @@ import chess
 
 from chess_diagram_ocr import games_db
 from chess_diagram_ocr.cli.games import _books, _matches_from_json, _matches_to_json, main, parse_args
+from chess_diagram_ocr.field_eval import _dump_estavel
 from chess_diagram_ocr.gallery_scan import GalleryEntry, GalleryIndex, load_index, save_index
 from chess_diagram_ocr.games_db import (
     SEM_FIM,
@@ -1287,3 +1290,100 @@ class LeitorDePGNTests(unittest.TestCase):
         with self.assertLogs("chess_diagram_ocr.games_db", level="WARNING"):
             nomes = [nome_da_base(caminho) for caminho in database_paths(self.raiz)]
         self.assertFalse(any(nome.startswith("quebrado.zip") for nome in nomes))
+
+
+PORTAS_DO_LEITOR = ("chunk_bounds", "occupancy", "_scan_positions_chunk", "PositionIndex", "MAX_HITS_PER_POSITION")
+"""Por onde passa uma resposta da base: o corte do arquivo, o porteiro, o pedaço lido, a junção e o teto.
+
+`scan_by_positions` fica de fora: além de chamar estas, ele só cuida de processo, progresso e
+cancelamento, que não mudam o que a base responde."""
+
+DIGEST_DO_LEITOR = {4: "8cdf77f43384482d"}
+"""A versão do leitor e o digest do código dela. **Uma entrada só: a de hoje.**"""
+
+
+def _partes_do_leitor(fonte: str) -> dict[str, str]:
+    """O que decide uma resposta em `games_db.py`: as portas e tudo que elas alcançam no módulo, por nome.
+
+    Pela árvore, e sem o texto solto -- docstring de função, de classe e de campo --, que não é código. O
+    alcance é seguido, e não listado, porque a lista esqueceria justamente a função que alguém extraísse.
+    """
+    definicoes: dict[str, ast.stmt] = {}
+    for no in ast.parse(fonte).body:
+        if isinstance(no, ast.FunctionDef | ast.ClassDef):
+            definicoes[no.name] = no
+        elif isinstance(no, ast.Assign):
+            definicoes.update({alvo.id: no for alvo in no.targets if isinstance(alvo, ast.Name)})
+    partes: dict[str, str] = {}
+    fila = list(PORTAS_DO_LEITOR)
+    while fila:
+        nome = fila.pop()
+        if nome in partes or nome not in definicoes:
+            continue
+        definicao = definicoes[nome]
+        for no in ast.walk(definicao):
+            if isinstance(no, ast.FunctionDef | ast.ClassDef):
+                no.body = [
+                    linha
+                    for linha in no.body
+                    if not (isinstance(linha, ast.Expr) and isinstance(linha.value, ast.Constant) and isinstance(linha.value.value, str))
+                ]
+        partes[nome] = _dump_estavel(definicao)
+        fila += [no.id for no in ast.walk(definicao) if isinstance(no, ast.Name)]
+    return partes
+
+
+def _digest_do_leitor(fonte: str) -> str:
+    return hashlib.sha256(repr(sorted(_partes_do_leitor(fonte).items())).encode("utf-8")).hexdigest()[:16]
+
+
+class VersaoDoLeitorTests(unittest.TestCase):
+    """O leitor muda, a versão sobe -- senão o conserto não chega a quem já varreu.
+
+    O cache de posições guarda `VERSAO_DO_LEITOR` em cada resposta e só acredita nas da versão de agora
+    (`games_cache`). Quem consertar o leitor e esquecer o número deixa no ar o defeito de 2026-08-19:
+    corrigido no código, e ainda respondendo errado nos caches do dono em dezembro.
+    """
+
+    def setUp(self) -> None:
+        self.fonte = Path(games_db.__file__).read_text(encoding="utf-8")
+
+    def test_o_codigo_do_leitor_e_o_da_versao_declarada(self) -> None:
+        self.assertEqual(
+            DIGEST_DO_LEITOR,
+            {games_db.VERSAO_DO_LEITOR: _digest_do_leitor(self.fonte)},
+            "O código que lê as partidas mudou. Se a mesma base passa a responder outra coisa, suba "
+            "`games_db.VERSAO_DO_LEITOR` -- e confira `TREE_VERSION` e `INDEX_VERSION`, que leem pelas "
+            "mesmas funções. Se a resposta é a mesma, troque só o digest desta tabela.",
+        )
+
+    def test_a_guarda_alcanca_o_que_ja_mudou_a_resposta(self) -> None:
+        """Piso: as peças dos dois consertos passados e a ordem das candidatas estão no alcance."""
+        self.assertLessEqual(
+            {"GameRecord", "_sem_variantes", "PROFUNDIDADE_DE_VARIANTE", "_RE_BRACES", "_RE_SAN", "decodificar_linha",
+             "_RE_HEADER", "_KEPT_HEADERS", "FluxoDePGN", "_hit_order"},
+            set(_partes_do_leitor(self.fonte)),
+        )
+
+    def test_sabotagem_mudar_o_leitor_muda_o_digest(self) -> None:
+        for antigo, novo in (
+            ("_sem_variantes(_RE_BRACES.sub", "str(_RE_BRACES.sub"),  # o defeito de antes de 2026-08-19, de volta
+            ('linha.decode("cp1252", "replace")', 'linha.decode("latin-1", "replace")'),
+            ("PROFUNDIDADE_DE_VARIANTE = 12", "PROFUNDIDADE_DE_VARIANTE = 2"),
+            ("MAX_HITS_PER_POSITION = 32", "MAX_HITS_PER_POSITION = 16"),
+            ("guardados.sort(key=_hit_order)", "guardados.reverse()"),
+        ):
+            with self.subTest(antigo):
+                self.assertEqual(1, self.fonte.count(antigo), "a linha sabotada mudou de forma: ajuste a sabotagem")
+                self.assertNotEqual(_digest_do_leitor(self.fonte), _digest_do_leitor(self.fonte.replace(antigo, novo)))
+
+    def test_texto_e_vizinho_nao_mudam_o_digest(self) -> None:
+        """Um docstring corrigido, ou a consulta por nome, não pode pedir varredura nova a ninguém."""
+        for antigo, novo in (
+            ('"""O movetext só com a linha principal.', '"""Só a linha principal do movetext.'),
+            ("MAX_GAMES_PER_PAIR = 40", "MAX_GAMES_PER_PAIR = 50"),
+            ("CANCEL_POLL_SECONDS = 0.5", "CANCEL_POLL_SECONDS = 1.0"),
+        ):
+            with self.subTest(antigo):
+                self.assertEqual(1, self.fonte.count(antigo), "a linha mudou de forma: ajuste o teste")
+                self.assertEqual(_digest_do_leitor(self.fonte), _digest_do_leitor(self.fonte.replace(antigo, novo)))
