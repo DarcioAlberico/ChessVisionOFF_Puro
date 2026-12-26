@@ -205,6 +205,7 @@ from . import regioes as _regioes
 from . import tesseract as _tesseract
 from . import traco as _traco
 from . import traco_vertical as _traco_vertical
+from . import vizinhas as _vizinhas
 from .binarizacao import binarize
 from .colados import arbitro_de_confianca
 from .folha_da_camada import FolhaDaCamada, LivroDaCamada
@@ -344,6 +345,9 @@ class _Cru:
 
     confianca_em: tuple[tuple[int, int, float], ...] = ()
     """Quanto vale cada palavra. Ver `pagina.LinhaLida.confianca_em` (S-722)."""
+
+    letras: tuple[_boxes.Caixa, ...] = ()
+    """As caixas de caractere da linha, quando o glifo leu: dizem ao recorte o que é tinta dela (S-773)."""
 
 
 def _envolver(caixas: Sequence[Retangulo]) -> Retangulo:
@@ -734,6 +738,7 @@ def _cru_do_grupo(
         # caractere por causa dele são duas coisas, e quem mede o ganho da troca com ela desligada não deve perder
         # o campo junto (S-236).
         italico=pendor,
+        letras=tuple(grupo),
     )
 
 
@@ -872,7 +877,7 @@ def linhas_do_glifo(
 
     cruas: list[_Cru] = []
     for i_regiao, indice, desta in _tiras(caixas, regioes, escala=escala):
-        linhas = _poeira.aparar(partir_linhas_altas(quebrar_em_linhas(ordem_em_faixa(desta))))
+        linhas = _poeira.aparar(_vizinhas.sem_letra_de_margem(partir_linhas_altas(quebrar_em_linhas(ordem_em_faixa(desta)))))
         for grupo in descartar_fragmentos(linhas, escala=escala):
             cru = _cru_do_grupo(classificacao, grupo, coluna=indice, regiao=i_regiao)
             if cru is not None:
@@ -1767,15 +1772,16 @@ def _imagem_do_leitor(imagem: np.ndarray, dpi: int) -> np.ndarray:
     return cinza if faixas else imagem
 
 
-def _recorte_de_linha(imagem: np.ndarray, caixa: _boxes.Caixa, escala_px: float) -> np.ndarray:
-    """O recorte que o leitor de linha lê: a caixa do glifo, com 12% da altura de folga. O mesmo da régua."""
+def _recorte_de_linha(
+    imagem: np.ndarray, caixa: _boxes.Caixa, escala_px: float, letras: Sequence[_boxes.Caixa] = ()
+) -> np.ndarray:
+    """O recorte que o leitor de linha lê: a caixa do glifo, com 12% da altura de folga, sem a tinta das vizinhas (S-773)."""
     x0, y0, x1, y1 = (v * escala_px for v in _para_pontos(caixa, escala_px))
     folga = max(2, round((y1 - y0) * 0.12))
     altura, largura = imagem.shape[:2]
-    return imagem[
-        max(0, int(y0) - folga) : min(altura, math.ceil(y1) + folga),
-        max(0, int(x0) - folga) : min(largura, math.ceil(x1) + folga),
-    ]
+    topo, esquerda = max(0, int(y0) - folga), max(0, int(x0) - folga)
+    recorte = imagem[topo : min(altura, math.ceil(y1) + folga), esquerda : min(largura, math.ceil(x1) + folga)]
+    return _vizinhas.limpar(recorte, letras, origem=(esquerda, topo))
 
 
 _FIO_DE_COLUNA = _re.compile(r"[|¦│┃‖]+")
@@ -2353,7 +2359,7 @@ def _prosa_do_leitor_de_linha(lida: _LidaPeloGlifo, corpo: LeituraDoCorpo, opcoe
     do_leitor = _imagem_do_leitor(lida.imagem, opcoes.dpi)
     leitura = _lido_pelo_outro(
         opcoes.leitor(),
-        [_recorte_de_linha(do_leitor, c.caixa, opcoes.escala_px) for c in corpo.cruas],
+        [_recorte_de_linha(do_leitor, c.caixa, opcoes.escala_px, c.letras) for c in corpo.cruas],
         corpo.cruas,
         lingua=opcoes.lingua,
         dpi=opcoes.dpi,
