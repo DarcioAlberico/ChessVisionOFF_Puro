@@ -70,6 +70,9 @@ def _ler(desenho: list[tuple], lexico: frozenset[str] = frozenset({"nada"}), ext
         img[topo:fundo, x : x + largura] = 0
         if char == "f":  # a haste à esquerda, e o gancho no alto: é o que faz o vão de baixo ser maior
             img[topo + 4 : fundo, x + 3 : x + largura] = 255
+        if char == "G":  # o `a` de um andar: os cantos da esquerda são claros
+            img[topo : topo + 5, x : x + 5] = 255
+            img[fundo - 5 : fundo, x : x + 5] = 255
         if char == "m":  # o vale: duas partes ligadas por um fio no alto
             meio = x + largura // 2
             img[topo + 2 : fundo, meio - 1 : meio + 1] = 255
@@ -159,6 +162,10 @@ class FiacaoTests(unittest.TestCase):
         """`daB`: a altura-de-x e o léxico têm de chegar até ele, e o dicionário não pode desfazê-lo."""
         desenho = [N, A, ("B", 18, 28, 0, 3), E, N]
         self.assertEqual(_ler(desenho, frozenset({"nassen"})), "naßen")
+
+    def test_o_a_de_um_andar(self) -> None:
+        """`hGf`: o cinza e a altura-de-x têm de chegar até ele."""
+        self.assertEqual(_ler([N, ("G", 17, 20, 0, 3), E, N]), "naen")
 
     def test_a_ligadura(self) -> None:
         desenho = [("fi", 14, 28, 0, 1), ("1", 7, 20, 0, 3), ("r", 9, 20, 0, 3), ("s", 10, 20, 0, 3), ("t", 8, 26, 0, 3), A, E]

@@ -24,6 +24,7 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
+from .a_redondo import tem_haste
 from .boxes import Caixa
 from .lexico import conhecida
 from .palavras_curtas import conhecida_ou_curta
@@ -156,8 +157,10 @@ def corrigir(
                     continue
             somas = {v: float(probs[k, c].sum()) for v, c in colunas.items()}
             nova = vogal(palavra, posicao, somas, lexico)
+            if nova == "ö" and tem_haste(caixa, cinza, xh=xh):  # o `a` de um andar, que o modelo vê como `o`
+                nova = "ä"
             if nova is not None:
-                saida[k] = (nova.upper() if atual.isupper() else nova, max(somas[nova], saida[k][1]))
+                saida[k] = (nova.upper() if atual.isupper() else nova, max(max(somas.values()), saida[k][1]))
     return saida
 
 
