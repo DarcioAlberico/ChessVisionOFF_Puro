@@ -671,6 +671,8 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     lidos = _traco_vertical.eles_colados(lidos, grupo, classificacao.binaria, xh=xh)  # `wiu`, `foUowing`
     lidos = _acento.corrigir(lidos, probs, grupo, i2c, lexico)  # `näo` (S-735)
     ler_pedacos = _pedacos_de(classificacao.cinza, classificacao.classificador)
+    # Depois do acento, que pula a palavra com caixa de duas letras: antes dele, `atuação` saía `atuaçäo`.
+    lidos = _colados.haste_colada(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `Bhck`, `smdy`, `agamst`
     lidos = _figurina.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `s♔warz`, `♔is`
     lidos = _colados.por_lexico(lidos, grupo, classificacao.binaria, lexico, sem_nomes, ler_pedacos, xh=xh)  # `tums` (S-732)
     if lexico:
@@ -744,7 +746,7 @@ def _cru_do_grupo(
 def _pedacos_de(
     cinza: np.ndarray, classificador: object
 ) -> Callable[[Sequence[_boxes.Caixa]], list[list[tuple[str, float]]]]:
-    """Caixas -> os dois melhores `(caractere, probabilidade)` de cada uma, para `colados.por_lexico`."""
+    """Caixas -> os dois melhores `(caractere, probabilidade)` de cada uma, para quem corta uma caixa (`colados.por_lexico`, `haste_colada`)."""
 
     def ler(caixas: Sequence[_boxes.Caixa]) -> list[list[tuple[str, float]]]:
         recortes = [c.recortar(cinza) for c in caixas]

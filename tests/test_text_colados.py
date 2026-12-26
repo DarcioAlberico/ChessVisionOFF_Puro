@@ -350,5 +350,60 @@ class CortarPingoEngolidoTests(unittest.TestCase):
         self.assertEqual(caixas, cortar_pingo_engolido(img, caixas, escala=0, ler=self._ler(("m", 0.84))))
 
 
+class HasteColadaTests(unittest.TestCase):
+    """`Bhck` por `Black`: o corte depois da haste, e não na barriga do `a`."""
+
+    XH = 20
+
+    def _par(self, *, largura_do_a: int = 18, colado: int = 1, altura_do_a: int = 20) -> tuple[np.ndarray, Caixa]:
+        """Haste de 30 px e uma letra baixa oca ao lado, coladas por `colado` linhas no pé."""
+        binaria = np.zeros((60, 80), dtype=np.uint8)
+        binaria[10:40, 10:15] = 255
+        x = 21
+        binaria[40 - altura_do_a : 40, x : x + largura_do_a] = 255
+        binaria[40 - altura_do_a + 4 : 36, x + 6 : x + largura_do_a - 4] = 0
+        binaria[40 - colado : 40, 15:x] = 255
+        return binaria, Caixa(10, 10, x + largura_do_a, 40)
+
+    def _lido(self, binaria: np.ndarray, caixa: Caixa, haste: str, letra: str, p: float = 0.99) -> str:
+        self.pedidos: list[Caixa] = []
+
+        def ler(caixas: Sequence[Caixa]) -> list[list[tuple[str, float]]]:
+            self.pedidos.extend(caixas)
+            return [[(haste, 0.9)], [(letra, p)]]
+
+        return colados.haste_colada([("h", 0.94)], [caixa], binaria, ler, xh=self.XH)[0][0]
+
+    def test_a_haste_e_a_letra_baixa_viram_o_par(self) -> None:
+        for haste, letra, par in (("l", "a", "la"), ("]", "a", "la"), ("t", "u", "tu"), ("i", "n", "in")):
+            with self.subTest(par=par, haste=haste):
+                self.assertEqual(self._lido(*self._par(), haste, letra), par)
+
+    def test_o_corte_e_no_vao_e_nao_na_barriga(self) -> None:
+        self._lido(*self._par(), "l", "a")
+        haste, letra = self.pedidos
+        self.assertLessEqual(haste.x2, 21)
+        self.assertEqual((letra.y1, letra.y2), (20, 40))
+
+    def test_fica_a_leitura_quando_o_par_nao_se_prova(self) -> None:
+        self.assertEqual(self._lido(*self._par(), "l", "a", 0.8), "h")  # letra incerta
+        self.assertEqual(self._lido(*self._par(), "l", "i"), "h")  # o `h` de verdade cortado ao meio
+        self.assertEqual(self._lido(*self._par(), "l", "n"), "h")
+
+    def test_nem_pergunta_quando_a_forma_ja_diz_que_nao(self) -> None:
+        for nome, medidas in (
+            ("estreita, como o `h`", {"largura_do_a": 11}),
+            ("sem vao", {"colado": 8}),
+            ("direita alta", {"altura_do_a": 28}),
+        ):
+            with self.subTest(nome):
+                self.assertEqual(self._lido(*self._par(**medidas), "l", "a"), "h")
+                self.assertEqual(self.pedidos, [])
+
+    def test_a_reversao_desliga(self) -> None:
+        with mock.patch.object(colados, "HASTE_COLADA", False):
+            self.assertEqual(self._lido(*self._par(), "l", "a"), "h")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

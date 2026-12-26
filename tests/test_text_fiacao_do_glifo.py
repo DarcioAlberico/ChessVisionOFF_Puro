@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 from glifo_sintetico import CLASSES, I2C
 
-from chess_diagram_ocr.text import dicionario, leitor
+from chess_diagram_ocr.text import colados, dicionario, leitor
 
 ALTURA = 400
 LARGURA = 1000
@@ -73,6 +73,9 @@ def _ler(desenho: list[tuple], lexico: frozenset[str] = frozenset({"nada"}), ext
         if char == "m":  # o vale: duas partes ligadas por um fio no alto
             meio = x + largura // 2
             img[topo + 2 : fundo, meio - 1 : meio + 1] = 255
+        if char == "h" and largura == 28:  # o `la` colado: a haste, o vão com a serifa no pé, e a letra baixa
+            img[topo : fundo - 1, x + 6 : x + 10] = 255
+            img[topo : fundo - 20, x + 10 : x + largura] = 255
         mapa.setdefault((altura + max(descida, 0), largura), (char, item[5] if len(item) > 5 else None))
         x += largura + vao
     with (
@@ -126,6 +129,13 @@ class FiacaoTests(unittest.TestCase):
         extras = {(26, 14): ("t", None), (26, 16): ("u", None)}
         lido = _ler(desenho, frozenset({"study"}), extras)
         self.assertEqual(lido, "study")
+
+    def test_a_haste_colada_corta_depois_do_acento(self) -> None:
+        """`Bhck` por `Black`. A palavra com caixa de duas letras não passa pelo acento: na ordem trocada, sai `laçäo`."""
+        desenho = [("h", 28, 28, 0, 3), ("ç", 12, 20, 9, 3), ("ä", 14, 29, 0, 3, "ã"), ("o", 15, 20, 0, 3)]
+        extras = {(28, 6): ("l", None), (20, 22): ("a", None)}
+        with mock.patch.object(colados, "CERTEZA_DA_LETRA", 0.5):
+            self.assertEqual(_ler(desenho, extras=extras), "lação")
 
     def test_a_ligadura(self) -> None:
         desenho = [("fi", 14, 28, 0, 1), ("1", 7, 20, 0, 3), ("r", 9, 20, 0, 3), ("s", 10, 20, 0, 3), ("t", 8, 26, 0, 3), A, E]

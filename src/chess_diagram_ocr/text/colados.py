@@ -246,6 +246,32 @@ LADO_DE_LETRA = 0.25
 """A largura mínima da letra ao lado, em alturas de x. Menos que isso é a serifa do próprio `i` (0,05 a 0,19)."""
 
 
+HASTE_COLADA = True
+"""A reversão de `haste_colada`."""
+
+PARES_DE_HASTE = {
+    **{(haste, "a"): "la" for haste in "l1I]|."},
+    **{(haste, "n"): "in" for haste in "ij"},
+    **{("t", letra): f"t{letra}" for letra in "aeu"},
+}
+"""`(haste, letra baixa)` -> o par. **A haste sem serifa em cima não tem classe certa**: esticada, é `]`, `1` ou `.`."""
+
+LADO_DO_PAR = 1.2
+"""Largura e altura mínimas da caixa, em alturas de x. O `h` de verdade mede de 0,8 a 1,2 de largura, e o `la`, de 1,26 a 1,67."""
+
+LARGURA_DO_PAR = 2.2
+"""O teto: daí para cima são três letras (`kne`, `thr`)."""
+
+FAIXA_DO_VAO = (0.2, 0.75)
+"""Onde fica o vão depois da haste, em alturas de x a partir da esquerda. A barriga do `a`, onde `vale` cortava, vem depois."""
+
+TINTA_DO_VAO = 0.12
+"""Fração da altura com tinta na coluna do vão: a serifa que cola tem de 0,03 a 0,10."""
+
+CERTEZA_DA_LETRA = 0.95
+"""O que o classificador tem de dar à letra baixa. Nos 46 pares de 96 folhas ele dá de 0,96 a 1,00."""
+
+
 def _apertar(binaria: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> Caixa | None:
     """A caixa justa à tinta dentro do retângulo, ou `None` se não houver tinta."""
     recorte = binaria[y1:y2, x1:x2]
@@ -472,6 +498,61 @@ def _pedacos_pelo_pingo(
     return esquerda, meio, direita
 
 
+def haste_colada(
+    lidos: Sequence[tuple[str, float]],
+    caixas: Sequence[Caixa],
+    binaria: np.ndarray,
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+) -> list[tuple[str, float]]:
+    """`la`, `ta`, `tu` ou `in` no lugar da letra larga que o par colado parecia: `Bhck`, `smdy`, `agamst` (2026-12-26).
+
+    A haste e a letra baixa coladas pela serifa do pé, esticadas para 32x32, são um `h` ou um `m`. `por_lexico` não as
+    separa: o corte dele é a coluna de menos tinta do miolo, que é a barriga do `a`. Aqui o corte é o primeiro vão
+    **depois da haste**, e a prova é tripla: a caixa é alta e larga demais para uma letra, a esquerda tem a altura da
+    haste e a direita a de x, e a direita sozinha é lida com `CERTEZA_DA_LETRA`. O `h` de verdade cortado ali não dá
+    `a` nem `n`. O `in` é o do pingo que encostou na haste, que `cortar_pingo_engolido` não vê.
+
+    O resultado fica numa caixa só, como a ligadura.
+    """
+    saida = list(lidos)
+    if not HASTE_COLADA or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+    achados: list[int] = []
+    pedacos: list[Caixa] = []
+    for k, caixa in enumerate(caixas):
+        par = _haste_e_letra(binaria, caixa, xh)
+        if par is not None:
+            achados.append(k)
+            pedacos.extend(par)
+    lidas = ler_pedacos(pedacos) if pedacos else []
+    if len(lidas) != len(pedacos):
+        return saida
+    for k, haste, letra in zip(achados, lidas[::2], lidas[1::2], strict=True):
+        par_lido = PARES_DE_HASTE.get((haste[0][0], letra[0][0]))
+        if par_lido is not None and letra[0][1] >= CERTEZA_DA_LETRA:
+            saida[k] = (par_lido, min(haste[0][1], letra[0][1]))
+    return saida
+
+
+def _haste_e_letra(binaria: np.ndarray, caixa: Caixa, xh: float) -> tuple[Caixa, Caixa] | None:
+    """A caixa cortada no primeiro vão depois da haste, ou `None` se os pedaços não têm altura de haste e de letra baixa."""
+    if caixa.altura < LADO_DO_PAR * xh or not LADO_DO_PAR * xh <= caixa.largura <= LARGURA_DO_PAR * xh:
+        return None
+    coluna = (caixa.recortar(binaria) > 0).sum(axis=0)
+    de = max(1, int(FAIXA_DO_VAO[0] * xh))
+    trecho = coluna[de : int(FAIXA_DO_VAO[1] * xh)]
+    if not trecho.size or trecho.min() > TINTA_DO_VAO * caixa.altura:
+        return None
+    corte = caixa.x1 + de + int(trecho.argmin())
+    haste = _apertar(binaria, caixa.x1, caixa.y1, corte, caixa.y2)
+    letra = _apertar(binaria, corte, caixa.y1, caixa.x2, caixa.y2)
+    if haste is None or letra is None or haste.altura < LADO_DO_PAR * xh or letra.altura >= LADO_DO_PAR * xh:
+        return None
+    return haste, letra
+
+
 def _apertada(binaria: np.ndarray, caixa: Caixa) -> Caixa:
     """A caixa do pedaço, com a altura da tinta dele: o `u` do `tu` não tem a altura do `t`."""
     recorte = caixa.recortar(binaria)
@@ -592,6 +673,7 @@ __all__ = [
     "AUTO",
     "FAIXA_DA_HASTE",
     "GANHO_MINIMO",
+    "HASTE_COLADA",
     "HASTE_CHEIA",
     "LETRAS_DE_PINGO",
     "Arbitro",
@@ -606,6 +688,7 @@ __all__ = [
     "arbitro_de_confianca",
     "cortar_pelo_pingo",
     "cortar_pingo_engolido",
+    "haste_colada",
     "partir",
     "por_lexico",
     "separar",
