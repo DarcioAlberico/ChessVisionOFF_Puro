@@ -271,6 +271,18 @@ class MarcasNoBlocoTests(unittest.TestCase):
         com = sem.com_marcas([{"c6": "x", "a1": "estrela-preta"}])
         self.assertEqual(PaginaLida.de_json(com.para_json()).diagramas[0].marcas, (("a1", "estrela-preta"), ("c6", "x")))
 
+    def test_o_traco_sobrevive_ao_arquivo_e_o_invalido_recusa(self) -> None:
+        sem = self._pagina()
+        self.assertNotIn("tracos", str(sem.para_json()))
+        com = sem.com_anotacao(0, {}, [("seta", 5.0, 4.0, 7.0, 2.0)])
+        dados = com.para_json()
+        self.assertEqual(PaginaLida.de_json(dados), com)
+        self.assertIs(com.com_anotacao(0, {}, [("seta", 5.0, 4.0, 7.0, 2.0)]), com)
+        for ruim in ("seta", [["seta", 0.0, 0.0, 1.0]], [["seta", 0.0, 0.0, 9.0, 1.0]], [["", 0.0, 0.0, 1.0, 1.0]]):
+            dados["colunas"][0]["blocos"][0]["tracos"] = ruim
+            with self.subTest(ruim=ruim), self.assertRaises(PaginaInvalida):
+                PaginaLida.de_json(dados)
+
     def test_marca_em_casa_invalida_recusa(self) -> None:
         dados = self._pagina().com_marcas([{"c6": "x"}]).para_json()
         dados["colunas"][0]["blocos"][0]["marcas"] = {"z9": "x"}

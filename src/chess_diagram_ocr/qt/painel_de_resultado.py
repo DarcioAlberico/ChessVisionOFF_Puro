@@ -69,6 +69,7 @@ from PyQt6.QtWidgets import (
 )
 
 from chess_diagram_ocr import marcas_de_casa as mc
+from chess_diagram_ocr import opiniao_das_marcas as om
 from chess_diagram_ocr.config import DEFAULT_DPI, DEFAULT_MAX_BOARDS
 from chess_diagram_ocr.fen_utils import is_valid_fen, square_name
 from chess_diagram_ocr.qt import atalhos as qt_atalhos
@@ -100,6 +101,7 @@ from chess_diagram_ocr.ui import recorte_do_diagrama as regra_do_recorte
 from chess_diagram_ocr.ui.editor_model import DiagramEditorModel, EditorBinding, SaveKind, SaveTarget
 from chess_diagram_ocr.ui.historico import Historico
 from chess_diagram_ocr.ui.legality import ILLEGAL_SAVE_TITLE, explain_position, illegal_save_question
+from chess_diagram_ocr.ui.livros import ChaveDoLivro, chave_do_livro
 from chess_diagram_ocr.ui.marcas_do_editor import EstadoComMarcas, MarcasDoEditor
 from chess_diagram_ocr.ui.page_results import (
     PageOcrParams,
@@ -233,6 +235,12 @@ class PainelDeResultado(QWidget):
     regravou = pyqtSignal()
     """A linha de uma amostra do dataset foi regravada. A aba Dataset relê o que mudou."""
 
+    anotou_marcas = pyqtSignal(str, int, int, object)
+    """`(documento, página, diagrama, marcas)` -- a pessoa mudou as marcas de um diagrama de uma página do livro.
+
+    A aba Texto as leva à folha, e a folha ao EPUB/DOCX. Só do vínculo `PAGE`: o recorte de área, a fila e a
+    amostra do dataset não são de folha nenhuma."""
+
     mudou = pyqtSignal()
     """O que está na tela mudou -- posição, seleção, diagrama (OCR_UI passo 13).
 
@@ -261,6 +269,8 @@ class PainelDeResultado(QWidget):
         **Ao lado do `labels.csv`, como `samples/`**: a anotação aponta para o PNG da amostra pelo
         nome, e um dataset em outra pasta tem as amostras dele. No padrão é o mesmo
         `data/marcas/anotacoes.json` da conferência da importação."""
+        self._opinioes: dict[tuple[ChaveDoLivro | None, int], tuple[om.Opiniao | None, ...]] = {}
+        """O que os leitores de marcas viram em cada diagrama, por página: a sugestão em fantasma."""
         self._marcas_que_falharam = 0
         """Quantas amostras do «Salvar todos» entraram sem as marcas, para a frase final dizer."""
         self.modelo = DiagramEditorModel()
@@ -478,7 +488,17 @@ class PainelDeResultado(QWidget):
             "Desligue quando a marca está mesmo sobre uma peça, como numa peça riscada.",
         )
         self.chk_esvaziar.toggled.connect(self.tabuleiro.definir_esvaziar)
+        self.btn_sugestao = QPushButton("Aceitar a sugestão", linha)
+        tema.aplicar_papel(self.btn_sugestao, estilos.NEUTRO)
+        self.btn_sugestao.clicked.connect(self.tabuleiro.aceitar_sugestao)
+        dica_em(
+            self.btn_sugestao,
+            "Anota as marcas sugeridas, em azul tracejado no tabuleiro.\n"
+            "Seta, reta e moldura só vão ao livro depois de aceitas ou desenhadas aqui.",
+        )
+        self.btn_sugestao.setVisible(False)
         dentro.addWidget(self.lbl_marcas, 1)
+        dentro.addWidget(self.btn_sugestao, 0, Qt.AlignmentFlag.AlignTop)
         dentro.addWidget(self.chk_esvaziar, 0, Qt.AlignmentFlag.AlignTop)
         linha.setVisible(False)
         self.linha_de_marcas = linha
@@ -864,6 +884,8 @@ class PainelDeResultado(QWidget):
     def descartar_livro(self, documento: str) -> None:
         """Esquece o que foi lido daquele livro. Chamado ao abrir outro."""
         self.paginas.discard_document(documento)
+        for chave in [c for c in self._opinioes if c[0] == chave_do_livro(documento)]:
+            del self._opinioes[chave]
 
 
     # ------------------------------------------- o que a sala de estudo pergunta (S-269/S-282)
@@ -1184,14 +1206,36 @@ class PainelDeResultado(QWidget):
         """As marcas do diagrama, no disco se a amostra já existe. A falha é dita, e a marca fica."""
         if marcas == self.anotacoes.marcas_de(item):
             return
+        if self.modelo.page_key is not None and self.modelo.binding is EditorBinding.PAGE:
+            self.anotou_marcas.emit(*self.modelo.page_key, self.modelo.clamped_index(), marcas)
         try:
             self.anotacoes.mudar(item, marcas)
         except (OSError, ValueError) as exc:
             logger.warning("Marcas não gravadas: %s", exc)
             self.estado.emit(f"As marcas não foram gravadas: {exc}")
 
+    def definir_opinioes(self, livro: object, pagina: int, opinioes: object) -> None:
+        """O que os leitores de marcas viram na página, de `marcas_da_leitura`. Slot: não levanta (qFatal no PyQt6)."""
+        if not isinstance(opinioes, list) or livro != chave_do_livro(self._documento()):
+            return
+        self._opinioes[chave_do_livro(self._documento()), int(pagina)] = tuple(opinioes)
+        self._sugerir_marcas()
+        self._mostrar_marcas()
+
+    def _sugerir_marcas(self) -> None:
+        """Põe no tabuleiro a sugestão do diagrama aberto, ou tira a do anterior."""
+        opiniao: om.Opiniao | None = None
+        if self.modelo.page_key is not None and self.modelo.binding is EditorBinding.PAGE and not self.anotacoes.erro:
+            documento, pagina = self.modelo.page_key
+            lidas = self._opinioes.get((chave_do_livro(documento), int(pagina)), ())
+            # Outra contagem é outra leitura da página, e a sugestão do diagrama 2 seria a de outro.
+            if len(lidas) == len(self.modelo.items):
+                opiniao = lidas[self.modelo.clamped_index()] if lidas else None
+        opiniao = opiniao or om.Opiniao()
+        self.tabuleiro.definir_sugestao(opiniao.casas, opiniao.tracos)
+
     def _mostrar_marcas(self) -> None:
-        """A frase das marcas do diagrama aberto, e se a linha dela aparece."""
+        """A frase das marcas do diagrama aberto, a da sugestão, e se a linha delas aparece."""
         item = self.modelo.current
         marcas = self.anotacoes.marcas_de(item) if item is not None else mc.MarcasDoDiagrama()
         frase = mc.descrever(marcas)
@@ -1201,9 +1245,14 @@ class PainelDeResultado(QWidget):
             texto = f"Marcas: {frase}."
         else:
             texto = f"Marcas: {frase} — vão para o dataset de marcas quando o diagrama for salvo."
+        sugeridas = mc.MarcasDoDiagrama(casas=self.tabuleiro.sugestao_pendente(), tracos=self.tabuleiro.tracos_pendentes())
+        if not sugeridas.vazia:
+            sugestao = f"Sugestão, ainda não anotada: {mc.descrever(sugeridas)}."
+            texto = f"{texto}\n{sugestao}" if frase else sugestao
         self.lbl_marcas.setText(texto)
+        self.btn_sugestao.setVisible(not sugeridas.vazia)
         com_mao = self.paleta_de_marcas.escolhido is not None
-        self.linha_de_marcas.setVisible(item is not None and (com_mao or not marcas.vazia))
+        self.linha_de_marcas.setVisible(item is not None and (com_mao or not marcas.vazia or not sugeridas.vazia))
 
     def _gravar_marcas_da_amostra(self, indice: int, caminho: Path) -> str:
         """A amostra foi gravada: as marcas do diagrama vão com ela. Devolve o fim da frase do rodapé.
@@ -1822,6 +1871,7 @@ class PainelDeResultado(QWidget):
         finally:
             self._montando = False
         self._atualizar_botoes(vazio)
+        self._sugerir_marcas()
         self._mostrar_marcas()
         self.mudou.emit()
         self.posicao_mudou.emit()

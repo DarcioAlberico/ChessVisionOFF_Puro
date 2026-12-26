@@ -880,6 +880,7 @@ class JanelaPrincipal(QMainWindow):
         self.painel.salvou.connect(self._gravou_amostra)
         self.painel.revisou.connect(self._fechar_item_da_fila)
         self.painel.regravou.connect(self._dataset_mudou)
+        self.texto.ligar_ao_resultado(self.painel)  # as marcas: a sugestão vai, e a anotação da pessoa volta à folha
 
         # --- a Galeria
         self.galeria.pediu_pagina.connect(self.pdf.ir_para_pagina)
