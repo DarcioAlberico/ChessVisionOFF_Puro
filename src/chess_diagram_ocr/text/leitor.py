@@ -682,6 +682,7 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     lidos = _z_dois.corrigir(lidos, probs, grupo, i2c, lexico, xh=xh)  # `schwar2e`, `2um`
     ler_pedacos = _pedacos_de(classificacao.cinza, classificacao.classificador)
     lidos = _colados.par_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `nac6` por `nach`
+    lidos = _colados.algarismo_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `Kampf6`, `Schwaf2`
     lidos = _t_reto.corrigir(lidos, grupo, classificacao.cinza, lexico, xh=xh)  # `haf` por `hat`, no `t` em cruz
     lidos = _a_redondo.corrigir(lidos, grupo, classificacao.cinza, lexico, xh=xh)  # `ouf` por `auf`, no `a` de um andar
     lidos = _acento.corrigir(lidos, probs, grupo, i2c, lexico)  # `näo` (S-735)

@@ -508,11 +508,12 @@ class AcentoLargoTests(unittest.TestCase):
             self.assertEqual(self._lido("c", "h"), "niát")
 
 
-class ParLargoTests(unittest.TestCase):
-    """`nac6` por `nach`, `shodd` por `should`: a caixa é larga demais para uma letra, ou não é uma casa."""
+class _ComParDeBlocos:
+    """A palavra desenhada com uma caixa larga de dois blocos, lida pela etapa `ETAPA`."""
 
     XH = 20
-    LEXICO = frozenset({"nicht", "should", "sofa"})
+    ETAPA = "par_largo"
+    LEXICO: frozenset[str] = frozenset()
 
     def _lido(self, palavra: list[str], k: int, par: str, *, p: float = 0.95, largura: int = 33, altura: int = 30) -> str:
         """A palavra com a caixa `k` larga, dois blocos ligados por um fio no pé, que se partem em `par`."""
@@ -534,7 +535,14 @@ class ParLargoTests(unittest.TestCase):
             return [[(par[0] if c.x1 == q.x1 else par[1], p)] for c in pedacos]
 
         lidos = [(c, 0.5) for c in palavra]
-        return "".join(t for t, _ in colados.par_largo(lidos, caixas, binaria, self.LEXICO, ler, xh=self.XH))
+        etapa = getattr(colados, self.ETAPA)
+        return "".join(t for t, _ in etapa(lidos, caixas, binaria, self.LEXICO, ler, xh=self.XH))
+
+
+class ParLargoTests(_ComParDeBlocos, unittest.TestCase):
+    """`nac6` por `nach`, `shodd` por `should`: a caixa é larga demais para uma letra, ou não é uma casa."""
+
+    LEXICO = frozenset({"nicht", "should", "sofa"})
 
     def test_o_ch_em_cada_classe_em_que_cai(self) -> None:
         for char in ("c6", "d", "+"):
@@ -567,6 +575,63 @@ class ParLargoTests(unittest.TestCase):
     def test_a_reversao_desliga(self) -> None:
         with mock.patch.object(colados, "PAR_LARGO", False):
             self.assertEqual(self._lido(["n", "i", "c6", "t"], 2, "ch"), "nic6t")
+
+
+class AlgarismoLargoTests(_ComParDeBlocos, unittest.TestCase):
+    """`Kampf6` por `Kampfes`, `Besif2` por `Besitz`: não é algarismo o que é baixo e largo, nem casa o que está em palavra."""
+
+    ETAPA = "algarismo_largo"
+    LEXICO = frozenset({"kampfes", "aufzug", "nebst"})
+
+    def test_o_par_baixo(self) -> None:
+        for palavra, k, par, certo in ((["m", "a", "k", "6"], 3, "es", "makes"), (["h", "w", "a", "f2"], 3, "rz", "hwarz"), (["e", "f7", "o", "r"], 1, "rr", "error")):
+            with self.subTest(certo):
+                self.assertEqual(self._lido(palavra, k, par, altura=21), certo)
+
+    def test_o_par_baixo_incerto_pede_o_dicionario(self) -> None:
+        self.assertEqual(self._lido(list("Kampf6"), 5, "es", p=0.4, altura=21), "Kampfes")
+        self.assertEqual(self._lido(list("xampf6"), 5, "es", p=0.4, altura=21), "xampf6")
+
+    def test_o_x_e_a_captura(self) -> None:
+        self.assertEqual(self._lido(["f", "4", "f3"], 1, "xc", altura=21), "f4f3")
+
+    def test_o_algarismo_e_o_lance_ficam(self) -> None:
+        self.assertEqual(self._lido(["S", "f3"], 1, "rs"), "Sf3", "alto, e não está em palavra")
+        self.assertEqual(self._lido(["T", "e", "f2"], 2, "tz"), "Tef2")
+        self.assertEqual(self._lido(["e", "2"], 1, "es", largura=18, altura=20), "e2", "o algarismo baixo, de estilo antigo")
+
+    def test_a_linha_so_de_lances(self) -> None:
+        """`2. Sf3 Sc6`, no *Gunderam*: a altura-de-x sai grande demais, e o `c6` parece baixo."""
+        self.assertEqual(self._lido(["S", "c6"], 1, "ds", altura=21), "Sc6", "`sds` não é palavra")
+        self.assertEqual(self._lido(["2", "e", "x", "6", "t"], 3, "es", altura=21), "2ex6t", "os dois algarismos têm a mesma altura")
+        self.assertEqual(self._lido(["a", "e", "x", "6", "t"], 3, "es", altura=21), "aexest")
+        self.assertEqual(self._lido(["N", "a", "c6", "2"], 2, "ch", altura=21), "Nach2", "lance nenhum se parte em `ch`")
+
+    def test_o_tz_e_o_bs_altos(self) -> None:
+        self.assertEqual(self._lido(["B", "e", "s", "i", "f2"], 4, "fz", p=0.3), "Besitz")
+        self.assertEqual(self._lido(["a", "u", "f2", "u", "g"], 2, "fz", p=0.3), "aufzug", "a palavra com `fz` existe")
+        self.assertEqual(self._lido(["A", "b6", "p", "i"], 1, "bs"), "Abspi")
+        self.assertEqual(self._lido(["A", "b6", "p", "i"], 1, "bs", p=0.6), "Ab6pi")
+        self.assertEqual(self._lido(["n", "e", "b6", "t"], 2, "bs", p=0.6), "nebst")
+
+    def _com_hifen(self, palavra: str, *, linha: int = 28) -> str:
+        """O algarismo na caixa 1, com um traço na linha `linha` encostado à direita dele."""
+        binaria = np.zeros((60, 400), dtype=np.uint8)
+        caixas = [Caixa(10, 20, 24, 40), Caixa(27, 10, 57, 40), *(Caixa(60 + 17 * n, 10, 74 + 17 * n, 40) for n in range(len(palavra) - 2))]
+        binaria[10:40, 27:45] = 255
+        binaria[linha : linha + 3, 45:57] = 255
+        lidos = [(c, 0.5) for c in palavra]
+        saida = colados.algarismo_largo(lidos, caixas, binaria, self.LEXICO, lambda pedacos: [[] for _ in pedacos], xh=self.XH)
+        return "".join(t for t, _ in saida)
+
+    def test_o_hifen_encostado(self) -> None:
+        self.assertEqual(self._com_hifen("g6Verteidigung"), "g6-Verteidigung")
+        self.assertEqual(self._com_hifen("g6verte"), "g6verte", "depois do hífen vem maiúscula")
+        self.assertEqual(self._com_hifen("g6Verte", linha=10), "g6Verte", "o traço no alto é do algarismo")
+
+    def test_a_reversao_desliga(self) -> None:
+        with mock.patch.object(colados, "ALGARISMO_LARGO", False):
+            self.assertEqual(self._lido(["m", "a", "k", "6"], 3, "es", altura=21), "mak6")
 
 
 if __name__ == "__main__":  # pragma: no cover

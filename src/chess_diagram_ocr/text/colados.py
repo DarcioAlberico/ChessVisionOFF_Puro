@@ -32,6 +32,7 @@ borda é o fim do próprio glifo, e cortar ali produz um pedaço vazio.
 from __future__ import annotations
 
 import logging
+import re
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from typing import Literal, Protocol
@@ -306,11 +307,41 @@ PAR_LARGO = True
 LARGURA_DO_PAR_LARGO = (1.4, 2.4)
 """Em alturas-de-x. O `d` tem até 1,1, e o `+`, até 1,5."""
 
-CERTEZA_DO_CH = 0.8
-"""Do pior pedaço. Em 170 folhas de 19 livros o `ch` impresso dá de 0,83 a 0,99, e lance nenhum dá `ch` (2026-12-26)."""
+CERTEZA_DO_CH = 0.7
+"""Do pior pedaço. Em 170 folhas de 19 livros o `ch` impresso dá de 0,75 a 0,99, e lance nenhum dá `ch` (2026-12-26)."""
 
 CABEM_TRES = (1.8, 0.6)
 """Acima desta largura cabem três letras (`fatal`, que saía `faul`), e o par do dicionário precisa desta certeza."""
+
+
+ALGARISMO_LARGO = True
+"""A reversão de `algarismo_largo`: `Kampf6` por `Kampfes`, `Schwaf2` por `Schwarz`, `g6Verteidigung` por `g6-Verteidigung`."""
+
+ALTURA_DE_ALGARISMO = 1.2
+"""Em alturas-de-x. O algarismo começa em 1,24; o par lido `6` ou `f3` tem de 1,0 a 1,14."""
+
+LARGURA_DO_PAR_BAIXO = (1.15, 2.4)
+"""Em alturas-de-x. O algarismo baixo, de estilo antigo, vai até 1,0."""
+
+CERTEZA_DO_PAR_BAIXO = 0.7
+"""Do pior pedaço, para o par que não forma palavra conhecida."""
+
+PARES_ALTOS = {"fz": "tz", "tz": "tz", "bs": "bs"}
+"""O par alto que cai numa casa, `f2` ou `b6`, e o que se escreve: na letra sem serifa o `t` sai `f` (`Fortsetzung`)."""
+
+CERTEZA_DO_PAR_ALTO = 0.8
+"""Do `bs` que não forma palavra conhecida. O `tz` não tem: nenhuma casa se parte em `f` e `z`."""
+
+ALTURA_DOS_OUTROS = 0.9
+"""Fração da altura mediana dos algarismos da linha a partir da qual a caixa tem a altura deles, e não é baixa."""
+
+PALAVRA_LONGA = 5
+"""Letras da palavra conhecida que basta por si, quando os outros algarismos da linha desmentem a altura."""
+
+_LANCE = re.compile(r"[A-Za-z]?[a-h]?x?[a-h][1-8]")
+
+HIFEN = (1.3, 1.65)
+"""Largura, em alturas-de-x, do algarismo com o hífen encostado: ele só tem de 0,85 a 1,0."""
 
 
 def _apertar(binaria: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> Caixa | None:
@@ -716,6 +747,94 @@ def par_largo(
     return saida
 
 
+def algarismo_largo(
+    lidos: Sequence[tuple[str, float]],
+    caixas: Sequence[Caixa],
+    binaria: np.ndarray,
+    lexico: frozenset[str],
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+) -> list[tuple[str, float]]:
+    """O algarismo ou a casa que é larga demais, ou baixa demais, para ser isso (2026-12-26, *Gunderam* e *Pachman*).
+
+    **Baixa**: nenhum algarismo tem a altura da minúscula com mais que a largura dela. São duas letras (`Kampf6` por
+    `Kampfes`, `Springef3` por `Springers`, `mak6` por `makes`), e os pedaços dizem quais. **Alta**: o `tz` e o `bs`
+    numa palavra (`Besif2`, `Ab6piel`), e o algarismo com o hífen encostado (`g6Verteidigung`), que se vê na imagem. O
+    resultado fica numa caixa só, como a ligadura.
+
+    A linha só de lances não tem minúscula que dê a altura-de-x certa, e nela `Sc6` parecia baixo: ali os outros
+    algarismos dizem a altura. E o que tem forma de lance só troca por palavra conhecida.
+    """
+    saida = list(lidos)
+    if not ALGARISMO_LARGO or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+    piso, teto = (v * xh for v in LARGURA_DO_PAR_BAIXO)
+    largos = [k for k, (char, _) in enumerate(lidos) if _termina_em_algarismo(char) and piso <= caixas[k].largura <= teto]
+    if not largos:
+        return saida
+
+    from .dicionario import palavras
+    from .figurina_em_palavra import leituras_da_caixa
+    from .palavras_curtas import conhecida_ou_curta
+
+    algarismos = [c.altura for (char, _), c in zip(lidos, caixas, strict=True) if len(char) == 1 and char.isdigit() and c.largura < piso]
+    limite = min(ALTURA_DE_ALGARISMO * xh, ALTURA_DOS_OUTROS * float(np.median(algarismos)) if algarismos else np.inf)
+    for inicio, fim in palavras(caixas, lidos):
+        for k in (k for k in largos if inicio <= k < fim):
+            char = saida[k][0]
+            antes, depois = ("".join(c for c, _ in p) for p in (saida[inicio:k], saida[k + 1 : fim]))
+            baixa = caixas[k].altura <= ALTURA_DE_ALGARISMO * xh
+            certeza_da_altura = caixas[k].altura <= limite
+            lance = _LANCE.fullmatch(antes + char) is not None and not depois[:1].isalpha()
+            if not baixa and _hifen_encostado(antes, char, depois, caixas[k], binaria, xh):
+                saida[k] = (f"{char}-", saida[k][1])
+                continue
+            if not baixa and not _dentro_de_palavra(antes, char, depois):
+                continue
+            for prob, par in leituras_da_caixa(caixas[k], binaria, ler_pedacos, xh=xh, abre_a_palavra=False):
+                if len(par) != 2 or not (par.isascii() and par.isalpha() and par.islower()):
+                    continue
+                novo = par if baixa else PARES_ALTOS.get(par)
+                if novo == "tz" and conhecida_ou_curta(f"{antes}fz{depois}", lexico):
+                    novo = "fz"  # `aufziehen`
+                if novo is None:
+                    continue
+                if baixa:
+                    # O `x` é a captura: `:4f3`, no *Bachmann*, saía `:xcf3`. E lance nenhum se parte em `ch`.
+                    por_si = prob >= CERTEZA_DO_PAR_BAIXO and (novo == "ch" or (certeza_da_altura and not lance and "x" not in novo))
+                    pode_existir = certeza_da_altura or (not lance and len(antes + novo + depois) >= PALAVRA_LONGA)
+                else:
+                    por_si, pode_existir = prob >= CERTEZA_DO_PAR_ALTO or novo == "tz", True
+                if por_si or (pode_existir and conhecida_ou_curta(f"{antes}{novo}{depois}", lexico)):
+                    saida[k] = (novo, prob)
+                    break
+    return saida
+
+
+def _termina_em_algarismo(char: str) -> bool:
+    return char[-1:].isdigit() and char.isascii()
+
+
+def _dentro_de_palavra(antes: str, char: str, depois: str) -> bool:
+    """É uma casa entre letras de prosa? `Ab6piel` e `Besif2` são; `Lb6` e `Tef2` não."""
+    letras = antes + depois
+    return len(char) == 2 and letras.isalpha() and len(letras) >= 3 and (len(antes) >= 3 or (antes != "" and depois != ""))
+
+
+def _hifen_encostado(antes: str, char: str, depois: str, caixa: Caixa, binaria: np.ndarray, xh: float) -> bool:
+    """`g6-Verteidigung`: o algarismo depois da coluna e antes da maiúscula, com um traço no terço da direita?"""
+    if len(char) != 1 or antes[-1:] not in tuple("abcdefgh") or not depois[:1].isupper():
+        return False
+    if not HIFEN[0] * xh <= caixa.largura <= HIFEN[1] * xh:
+        return False
+    ponta = caixa.recortar(binaria)[:, -max(2, round(0.2 * caixa.largura)) :] > 0
+    linhas = np.flatnonzero(ponta.any(axis=1))
+    if not len(linhas):
+        return False
+    return bool(linhas[-1] - linhas[0] + 1 <= 0.3 * caixa.altura and 0.35 * caixa.altura <= linhas.mean() <= 0.85 * caixa.altura)
+
+
 def _par_possivel(char: str) -> bool:
     """`d`, `+`, ou a classe que é uma casa."""
     return char in ("d", "+") or (len(char) == 2 and char[0] in "abcdefgh" and char[1] in "12345678")
@@ -872,6 +991,7 @@ __all__ = [
     "POR_LEXICO",
     "SEMPRE",
     "acento_largo",
+    "algarismo_largo",
     "arbitro_de_confianca",
     "cortar_pelo_pingo",
     "cortar_pingo_engolido",

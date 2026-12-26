@@ -163,6 +163,12 @@ class FiacaoTests(unittest.TestCase):
         with mock.patch("chess_diagram_ocr.text.figurina_em_palavra.leituras_da_caixa", return_value=[(0.95, "ch")]):
             self.assertEqual(_ler(desenho), "nichtaen")
 
+    def test_o_algarismo_largo(self) -> None:
+        """`n6aen` por `nesaen`: a caixa baixa e larga tem de chegar aos pedaços."""
+        desenho = [N, ("6", 34, 20, 0, 3), A, E, N]
+        with mock.patch("chess_diagram_ocr.text.figurina_em_palavra.leituras_da_caixa", return_value=[(0.95, "es")]):
+            self.assertEqual(_ler(desenho), "nesaen")
+
     def test_o_trema(self) -> None:
         """`Kõnig`: os dois pontos em cima, com a binária, o cinza e a altura-de-x que têm de chegar até eles."""
         desenho = [N, ("õ", 16, 28, 0, 3), A, E, N]
