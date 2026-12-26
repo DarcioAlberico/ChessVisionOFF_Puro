@@ -195,9 +195,17 @@ def _de_um_arquivo(caminho: Path) -> frozenset[str]:
         return frozenset()
 
 
+_SEM_TREMA = str.maketrans("äöü", "aou")
+
+
 def conhecida(palavra: str, lexico: frozenset[str]) -> bool:
-    """A palavra está no léxico, ignorando caixa? Pontuação nas pontas não é considerada."""
-    return chave_do_lexico(palavra.strip(PONTUACAO_DE_BORDA)) in lexico
+    """A palavra está no léxico, ignorando caixa? Pontuação nas pontas não é considerada.
+
+    A lista em alemão perdeu os tremas (`wahrend`, `konnen`), então `während` vale pela forma que está nela. Só o
+    trema: `facanha` não abona `façanha`, nem `não` abona `nao`.
+    """
+    chave = chave_do_lexico(palavra.strip(PONTUACAO_DE_BORDA))
+    return chave in lexico or chave.translate(_SEM_TREMA) in lexico
 
 
 def e_palavra(texto: str) -> bool:

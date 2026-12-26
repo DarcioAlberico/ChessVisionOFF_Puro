@@ -76,6 +76,9 @@ def _ler(desenho: list[tuple], lexico: frozenset[str] = frozenset({"nada"}), ext
         if char == "h" and largura == 28:  # o `la` colado: a haste, o vão com a serifa no pé, e a letra baixa
             img[topo : fundo - 1, x + 6 : x + 10] = 255
             img[topo : fundo - 20, x + 10 : x + largura] = 255
+        if char == "õ":  # o trema: dois pontos soltos em cima do corpo
+            img[topo : fundo - 20, x : x + largura] = 255
+            img[topo : topo + 4, x + 2 : x + 6] = img[topo : topo + 4, x + 10 : x + 14] = 0
         mapa.setdefault((altura + max(descida, 0), largura), (char, item[5] if len(item) > 5 else None))
         x += largura + vao
     with (
@@ -146,6 +149,11 @@ class FiacaoTests(unittest.TestCase):
         """`niót` por `nicht`: a caixa larga demais para um `ó`, e o léxico, que tem de chegar até ela."""
         desenho = [N, ("i", 3, 27, 0, 3), ("ó", 34, 28, 0, 3), ("t", 8, 26, 0, 3), A, E, N]
         self.assertEqual(_ler(desenho, frozenset({"nichtaen"})), "nichtaen")
+
+    def test_o_trema(self) -> None:
+        """`Kõnig`: os dois pontos em cima, com a binária, o cinza e a altura-de-x que têm de chegar até eles."""
+        desenho = [N, ("õ", 16, 28, 0, 3), A, E, N]
+        self.assertEqual(_ler(desenho), "nöaen")
 
     def test_a_ligadura(self) -> None:
         desenho = [("fi", 14, 28, 0, 1), ("1", 7, 20, 0, 3), ("r", 9, 20, 0, 3), ("s", 10, 20, 0, 3), ("t", 8, 26, 0, 3), A, E]

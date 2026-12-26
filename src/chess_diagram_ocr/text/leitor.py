@@ -206,6 +206,7 @@ from . import regioes as _regioes
 from . import tesseract as _tesseract
 from . import traco as _traco
 from . import traco_vertical as _traco_vertical
+from . import trema as _trema
 from .binarizacao import binarize
 from .colados import arbitro_de_confianca
 from .folha_da_camada import FolhaDaCamada, LivroDaCamada
@@ -680,6 +681,8 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     if lexico:
         # **Por último entre as correções da imagem**: as de geometria mudam a palavra que o dicionário vai julgar.
         lidos = _dicionario.corrigir(lidos, probs, grupo, i2c, lexico)
+    # Depois do dicionário, cuja lista em alemão perdeu os tremas: ele troca `über` por `ober`.
+    lidos = _trema.corrigir(lidos, probs, grupo, i2c, classificacao.binaria, classificacao.cinza, lexico, xh=xh)  # `Kõnig`, `K6nig`
     # Daqui em diante `probs` não casa mais com as caixas: duas delas podem virar uma.
     caixas, lidos = _ligadura.corrigir(lidos, grupo)  # `fi1rst` (S-733)
     if lexico:

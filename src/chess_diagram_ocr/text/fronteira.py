@@ -46,7 +46,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from .boxes import Caixa
-from .lexico import PONTUACAO_DE_BORDA
+from .lexico import PONTUACAO_DE_BORDA, conhecida
 from .palavras_curtas import CURTAS, conhecida_ou_curta
 
 LIGADO = True
@@ -122,7 +122,7 @@ def cortes(
     quantidade que resolve decide: quem parte em dois não precisa ser comparado com quem parte em três.
     """
     palavra = "".join(chars)
-    if conhecida_ou_curta(palavra, lexico):
+    if conhecida_ou_curta(palavra, lexico) or conhecida(palavra, lexico):
         return None
     if not _SO_LETRAS.match(palavra.strip(PONTUACAO_DE_BORDA)):
         return None
@@ -224,7 +224,7 @@ def juntar(texto: str, lexico_sem_nomes: frozenset[str]) -> str:
             if not all(_SO_LETRAS.match(p) for p in nucleos):
                 continue
             unida = "".join(nucleos)
-            if len(unida) < JUNCAO_MINIMA or unida.casefold() not in lexico_sem_nomes:
+            if len(unida) < JUNCAO_MINIMA or not conhecida(unida, lexico_sem_nomes):
                 continue
             if all(_existe(p, lexico_sem_nomes) for p in nucleos):
                 continue
@@ -241,7 +241,7 @@ def juntar(texto: str, lexico_sem_nomes: frozenset[str]) -> str:
 
 def _existe(token: str, lexico: frozenset[str]) -> bool:
     """O token existe por si? Três letras contam como sim: o léxico não as tem, e `cut off` não é `cutoff`."""
-    return len(token) == 3 or token.casefold() in lexico or token.casefold() in CURTAS
+    return len(token) == 3 or conhecida(token, lexico) or token.casefold() in CURTAS
 
 
 __all__ = [

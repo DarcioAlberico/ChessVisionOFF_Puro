@@ -161,6 +161,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `guarda_de_leitura.py` | A folha que saiu vazia avisa: a densidade de leitura (S-710). |
 | `admissao.py` | A admissão de folha ao ouro sem rodar OCR nenhum: a camada só é referência quando é a tinta (S-702). |
 | `ouro.py` | O ouro da régua da prosa: que livros e que folhas medem, e em que split (S-702). |
+| `trema.py` | O trema do alemão contado na imagem: dois pontos em cima da vogal (`Kõnig`, `K6nig`, `wahrend`). |
 | `acento.py` | Til contra trema, circunflexo contra agudo: a letra certa com o acento errado (S-735). |
 | `arbitro.py` | O árbitro de notação: a gramática, a continuidade e a legalidade decidem o lance disputado (S-729, S-743). |
 | `bancada_prosa.py` | A bancada da régua da prosa: uma folha, a referência montada, e cada motor lendo a mesma imagem (S-706, S-713). |
