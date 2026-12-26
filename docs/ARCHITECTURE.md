@@ -179,6 +179,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `monitor_prosa.py` | O monitor da prosa sem referência: os sinais, o alarme que a medição deixou, e a folha-canário (S-763). |
 | `palavras_curtas.py` | As palavras curtas que o léxico não tem de propósito, para quem precisa delas (S-732, S-735). |
 | `poeira.py` | A poeira que estica a linha (S-714). |
+| `vizinhas.py` | O recorte da linha sem a letra da margem e sem o pedaço das linhas vizinhas (S-773). |
 | `prata.py` | A prata da régua da prosa: scans reais com camada de terceiro, que **só ordenam** motores (S-705). |
 | `regua_prosa.py` | A régua da prosa: quanto um leitor erra no texto que não é lance nem avaliação (S-700, S-701). |
 | `relatorio_prosa.py` | O relatório da régua da prosa: agrega os registros de folha, sem texto de livro nenhum (S-706, S-705, S-713). |

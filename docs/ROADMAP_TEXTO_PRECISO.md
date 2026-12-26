@@ -1532,7 +1532,7 @@ ataca uma família da seção 1.6 e é medido pela régua — família e total.
   - *Saída:* a escada publicada com o melhor degrau nomeado — é contra ele que a S-755 compara.
   - *Reversão:* cada degrau é configuração do executor (modelo e opções); voltar é trocar a
     configuração.
-  - *Achado:* **o melhor degrau é a fusão de hoje, com `tessdata` fast e sem ajuste nenhum**: 0,235% [0,040%; 0,627%] de prosa no ouro-dev. No scan-ouro não há número. Tabela em `docs/metrics/texto_escada_2026-11-06.json` e em `docs/SPEC_TEXTO_PRECISO.md`. Os degraus 1, 2 e 3: **pulado por recuo** (D2, D7), e a S-746 com eles.
+  - *Achado:* **o melhor degrau é a fusão de hoje, com `tessdata` fast e sem ajuste nenhum**: 0,235% [0,040%; 0,627%] de prosa no ouro-dev. No scan-ouro não há número. Tabela em `docs/metrics/texto_escada_2026-11-06.json` e em `docs/SPEC_TEXTO_PRECISO.md`. Os degraus 1, 2 e 3: **pulado por recuo** (D2, D7), e a S-746 com eles. O degrau 3 foi medido em 2026-12-26 e **recusado pelo dono**: ver a S-773 em `docs/SPEC_TEXTO_PRECISO.md`.
   - *Achado:* **n-gramas medidos, não entram.** Contra a primeira escolha do hOCR, +0,042 p.p. [−0,008; +0,113] no dev e +0,084 [−0,046; +0,174] na prata; 7 folhas piores contra 1, e 18 contra 2. Das 32 trocas do dev, nenhuma acerta e 11 estragam nome próprio (`Reshevsky` → `Resheysky`). Até o oráculo das alternativas só tira 0,046 p.p.
   - *Achado:* o custo que a S-729 não mediu: 0,88 s por folha no dev e 1,34 s na prata como processo a mais, ou +15% substituindo o TSV. Sob contenção, sem julgar o G4. Ele sozinho não recusaria; quem recusa é o ganho.
 - **S-746** · As linhas de treino do ajuste fino (o pedaço de dados que a escada precisa antes da
