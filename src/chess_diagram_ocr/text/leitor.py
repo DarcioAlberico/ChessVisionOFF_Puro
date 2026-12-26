@@ -673,6 +673,7 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     ler_pedacos = _pedacos_de(classificacao.cinza, classificacao.classificador)
     # Depois do acento, que pula a palavra com caixa de duas letras: antes dele, `atuação` saía `atuaçäo`.
     lidos = _colados.haste_colada(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `Bhck`, `smdy`, `agamst`
+    lidos = _colados.m_alto(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `me` por `the`, `omer` por `other`
     lidos = _figurina.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `s♔warz`, `♔is`
     lidos = _colados.por_lexico(lidos, grupo, classificacao.binaria, lexico, sem_nomes, ler_pedacos, xh=xh)  # `tums` (S-732)
     if lexico:

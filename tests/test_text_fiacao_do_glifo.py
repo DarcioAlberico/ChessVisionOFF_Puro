@@ -137,6 +137,11 @@ class FiacaoTests(unittest.TestCase):
         with mock.patch.object(colados, "CERTEZA_DA_LETRA", 0.5):
             self.assertEqual(_ler(desenho, extras=extras), "lação")
 
+    def test_o_m_alto(self) -> None:
+        """`me` por `the`: o `m` da altura do `h` se corta no vale, e os pedaços dizem `t` e `h`."""
+        extras = {(28, 14): ("t", None), (28, 16): ("h", None)}
+        self.assertEqual(_ler([("m", 30, 28, 0, 3), E, N, A], extras=extras), "thena")
+
     def test_a_ligadura(self) -> None:
         desenho = [("fi", 14, 28, 0, 1), ("1", 7, 20, 0, 3), ("r", 9, 20, 0, 3), ("s", 10, 20, 0, 3), ("t", 8, 26, 0, 3), A, E]
         self.assertEqual(_ler(desenho), "firstae")

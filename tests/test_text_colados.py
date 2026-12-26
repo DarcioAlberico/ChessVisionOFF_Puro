@@ -405,5 +405,53 @@ class HasteColadaTests(unittest.TestCase):
             self.assertEqual(self._lido(*self._par(), "l", "a"), "h")
 
 
+class MAltoTests(unittest.TestCase):
+    """`me` por `the`: o `m` que tem a altura do `h` não é `m`."""
+
+    XH = 20
+
+    def _lido(self, t: str, h: str, *, altura: int = 30, p: float = 0.99, char: str = "m", depois: str = "e", vao: int = 3) -> str:
+        """Dois blocos ligados por um fio no pé, e a letra seguinte a `vao` px."""
+        binaria = np.zeros((60, 100), dtype=np.uint8)
+        y = 40 - altura
+        binaria[y:40, 10:20] = 255
+        binaria[y:40, 26:44] = 255
+        binaria[39:40, 20:26] = 255
+        self.pedidos: list[Caixa] = []
+
+        def ler(caixas: Sequence[Caixa]) -> list[list[tuple[str, float]]]:
+            self.pedidos.extend(caixas)
+            return [[(t if c.x1 == 10 else h, p)] for c in caixas]
+
+        caixas = [Caixa(10, y, 44, 40), Caixa(44 + vao, 20, 56 + vao, 40)]
+        return colados.m_alto([(char, 0.6), (depois, 0.99)], caixas, binaria, ler, xh=self.XH)[0][0]
+
+    def test_o_m_alto_vira_o_par(self) -> None:
+        for t, h, par in (("t", "h", "th"), ("f", "h", "th"), ("r", "p", "rp"), ("t", "u", "tu")):
+            with self.subTest(par=par, primeiro=t):
+                self.assertEqual(self._lido(t, h), par)
+
+    def test_o_m_baixo_nem_se_corta(self) -> None:
+        self.assertEqual(self._lido("t", "h", altura=20), "m")
+        self.assertEqual(self.pedidos, [])
+
+    def test_fica_o_m_quando_os_pedacos_nao_provam(self) -> None:
+        self.assertEqual(self._lido("t", "n"), "m")  # o `m` cortado depois da primeira perna
+        self.assertEqual(self._lido("t", "h", p=0.4), "m")
+
+    def test_o_mais_so_quando_abre_uma_palavra(self) -> None:
+        self.assertEqual(self._lido("t", "h", char="+", depois="i"), "th")
+        self.assertEqual(self._lido("t", "h", char="+", depois="i", vao=15), "+")
+        self.assertEqual(self._lido("t", "h", char="+", depois="."), "+")
+
+    def test_outra_letra_alta_nao_se_toca(self) -> None:
+        self.assertEqual(self._lido("t", "h", char="M"), "M")
+        self.assertEqual(self.pedidos, [])
+
+    def test_a_reversao_desliga(self) -> None:
+        with mock.patch.object(colados, "M_ALTO", False):
+            self.assertEqual(self._lido("t", "h"), "m")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

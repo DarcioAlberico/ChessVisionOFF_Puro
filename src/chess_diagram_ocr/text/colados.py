@@ -271,6 +271,19 @@ TINTA_DO_VAO = 0.12
 CERTEZA_DA_LETRA = 0.95
 """O que o classificador tem de dar à letra baixa. Nos 46 pares de 96 folhas ele dá de 0,96 a 1,00."""
 
+M_ALTO = True
+"""A reversão de `m_alto`: `me` por `the`, `omer` por `other`."""
+
+PARES_DO_M_ALTO = {"th": "th", "fh": "th", "rp": "rp", "tu": "tu", "ta": "ta"}
+"""O que os pedaços têm de dizer. O `t` borrado sai `f`, e `fh` não é par de letras de palavra nenhuma daqui."""
+
+ALTURA_DO_M_ALTO = 1.15
+"""Em alturas-de-x. O `m` inteiro tem 1,0; o `th` colado, de 1,4 a 1,7."""
+
+CERTEZA_DO_M_ALTO = 0.6
+"""Probabilidade mínima do pior pedaço. Baixa porque a altura já nega o `m`: o de verdade que é alto, por trazer o pingo do
+`i` vizinho, sai `m` ou `tn` dos pedaços, e nunca um destes pares (2026-12-26, 202 caixas em 96 folhas)."""
+
 
 def _apertar(binaria: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> Caixa | None:
     """A caixa justa à tinta dentro do retângulo, ou `None` se não houver tinta."""
@@ -553,6 +566,46 @@ def _haste_e_letra(binaria: np.ndarray, caixa: Caixa, xh: float) -> tuple[Caixa,
     return haste, letra
 
 
+def m_alto(
+    lidos: Sequence[tuple[str, float]],
+    caixas: Sequence[Caixa],
+    binaria: np.ndarray,
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+) -> list[tuple[str, float]]:
+    """`th` no lugar do `m` alto demais: `me` por `the`, `omer` por `other`, `wim` por `with` (2026-12-26).
+
+    O `th` colado, esticado para 32x32, é um `m`, e o dicionário não o acusa: `me`, `mat`, `men` e `mere` existem. Quem
+    acusa é a altura, que o `m` não tem. Cortada em cada vale (`figurina_em_palavra.leituras_da_caixa`), a caixa só muda
+    quando a melhor leitura dos pedaços é um par de `PARES_DO_M_ALTO`. O `+` colado a uma minúscula é o mesmo `th`
+    (`+is`). O resultado fica numa caixa só, como a ligadura.
+    """
+    saida = list(lidos)
+    if not M_ALTO or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+
+    from .figurina_em_palavra import leituras_da_caixa
+
+    for k, (char, _) in enumerate(lidos):
+        caixa = caixas[k]
+        if char not in ("m", "+") or caixa.altura < ALTURA_DO_M_ALTO * xh:
+            continue
+        if char == "+" and not _abre_minuscula(lidos, caixas, k, xh):
+            continue
+        leituras = leituras_da_caixa(caixa, binaria, ler_pedacos, xh=xh, abre_a_palavra=False)
+        if leituras and leituras[0][0] >= CERTEZA_DO_M_ALTO and leituras[0][1] in PARES_DO_M_ALTO:
+            saida[k] = (PARES_DO_M_ALTO[leituras[0][1]], leituras[0][0])
+    return saida
+
+
+def _abre_minuscula(lidos: Sequence[tuple[str, float]], caixas: Sequence[Caixa], k: int, xh: float) -> bool:
+    """A caixa seguinte é uma minúscula encostada? O `+` do xeque tem espaço ou pontuação depois."""
+    if k + 1 >= len(caixas) or not lidos[k + 1][0].islower():
+        return False
+    return 0 <= caixas[k + 1].x1 - caixas[k].x2 + 0.2 * xh <= 0.5 * xh
+
+
 def _apertada(binaria: np.ndarray, caixa: Caixa) -> Caixa:
     """A caixa do pedaço, com a altura da tinta dele: o `u` do `tu` não tem a altura do `t`."""
     recorte = caixa.recortar(binaria)
@@ -689,6 +742,7 @@ __all__ = [
     "cortar_pelo_pingo",
     "cortar_pingo_engolido",
     "haste_colada",
+    "m_alto",
     "partir",
     "por_lexico",
     "separar",
