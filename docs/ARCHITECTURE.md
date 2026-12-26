@@ -122,7 +122,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `leitor.py` | **A fachada.** `ler_pagina` faz a página inteira: linhas, colunas, blocos e a montagem. É quem chama todo o resto, e o único que a interface e os CLIs importam. |
 | `boxes.py` · `linhas.py` · `colunas.py` | Da imagem para a geometria: caixas de caractere, a linha que as reúne e a coluna que as linhas formam. |
 | `modelo.py` · `classes.py` · `recognizer.py` | O classificador de caractere: os pesos pinados ao `char_meta.json`, as 314 classes e o leitor de faixa. |
-| `leitura_de_linha.py` · `colados.py` · `empilhados.py` | Ler a linha em vez do caractere (S-188), separar glifo colado (S-186) e desempilhar o que a binarização juntou. |
+| `leitura_de_linha.py` · `colados.py` · `empilhados.py` | Ler a linha em vez do caractere (S-188), separar glifo colado (S-186; o `ch` que sai `c6`, em `par_largo`) e desempilhar o que a binarização juntou. |
 | `dicionario.py` · `lexico.py` | O léxico que **desempata** entre os candidatos do modelo, e nunca aproxima da palavra mais parecida (S-209). |
 | `caixa_alta.py` · `traco.py` · `italico.py` · `negrito.py` · `numero.py` · `notacao.py` | As correções que dependem do que a letra **é**: altura, proporção, pendor, peso da fonte, dígito e lance. |
 | `paragrafos.py` · `grade.py` · `tabela.py` | O que a página tem além de prosa: parágrafo, grade de exercício e tabela. O texto girado (S-197) não é lido na página: a decisão de ângulo mora no `cli/texto_vertical.py`, que a mede (S-855). |

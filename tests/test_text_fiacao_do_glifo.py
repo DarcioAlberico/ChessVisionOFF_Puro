@@ -157,6 +157,12 @@ class FiacaoTests(unittest.TestCase):
         desenho = [N, ("i", 3, 27, 0, 3), ("ó", 34, 28, 0, 3), ("t", 8, 26, 0, 3), A, E, N]
         self.assertEqual(_ler(desenho, frozenset({"nichtaen"})), "nichtaen")
 
+    def test_o_par_largo(self) -> None:
+        """`nidt` por `nicht`: a caixa larga demais para um `d` tem de chegar aos pedaços e ao léxico."""
+        desenho = [N, ("i", 3, 27, 0, 3), ("d", 34, 28, 0, 3), ("t", 8, 26, 0, 3), A, E, N]
+        with mock.patch("chess_diagram_ocr.text.figurina_em_palavra.leituras_da_caixa", return_value=[(0.95, "ch")]):
+            self.assertEqual(_ler(desenho), "nichtaen")
+
     def test_o_trema(self) -> None:
         """`Kõnig`: os dois pontos em cima, com a binária, o cinza e a altura-de-x que têm de chegar até eles."""
         desenho = [N, ("õ", 16, 28, 0, 3), A, E, N]

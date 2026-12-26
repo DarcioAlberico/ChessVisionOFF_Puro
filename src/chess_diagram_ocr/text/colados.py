@@ -287,8 +287,8 @@ CERTEZA_DO_M_ALTO = 0.6
 ACENTO_LARGO = True
 """A reversão de `acento_largo`: `niát` por `nicht`, `noó` por `noch`."""
 
-LARGURA_DO_ACENTO_LARGO = (1.55, 2.4)
-"""Em alturas-de-x. Em 98 folhas de 13 livros a letra acentuada de verdade vai até 1,27, e o `ch` colado, de 1,57 a 2,15.
+LARGURA_DO_ACENTO_LARGO = (1.5, 2.4)
+"""Em alturas-de-x. Em 98 folhas de 13 livros a letra acentuada de verdade vai até 1,27, e o `ch` colado, de 1,53 a 2,15.
 Entre os dois só há o `Iá''ufer` (`Läufer`), que não é par nenhum daqui. Acima de 2,4 é resto de diagrama."""
 
 ALTURA_DO_ACENTO_LARGO = (1.2, 1.75)
@@ -299,6 +299,18 @@ PARES_DO_ACENTO = {"ch": "ch", "eh": "eh", "éh": "eh"}
 CERTEZA_DO_H = 0.2
 """Para `ch` e `eh`. Baixa porque a largura já nega a letra acentuada: em 98 folhas foram 191 trocas, nenhuma em palavra que
 estivesse certa."""
+
+PAR_LARGO = True
+"""A reversão de `par_largo`: `nac6` por `nach`, `shodd` por `should`."""
+
+LARGURA_DO_PAR_LARGO = (1.4, 2.4)
+"""Em alturas-de-x. O `d` tem até 1,1, e o `+`, até 1,5."""
+
+CERTEZA_DO_CH = 0.8
+"""Do pior pedaço. Em 170 folhas de 19 livros o `ch` impresso dá de 0,83 a 0,99, e lance nenhum dá `ch` (2026-12-26)."""
+
+CABEM_TRES = (1.8, 0.6)
+"""Acima desta largura cabem três letras (`fatal`, que saía `faul`), e o par do dicionário precisa desta certeza."""
 
 
 def _apertar(binaria: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> Caixa | None:
@@ -655,13 +667,67 @@ def acento_largo(
     return saida
 
 
+def par_largo(
+    lidos: Sequence[tuple[str, float]],
+    caixas: Sequence[Caixa],
+    binaria: np.ndarray,
+    lexico: frozenset[str],
+    ler_pedacos: Callable[[Sequence[Caixa]], list[list[tuple[str, float]]]],
+    *,
+    xh: float,
+) -> list[tuple[str, float]]:
+    """O par colado que sai `d`, `+` ou casa: `nac6`, `nid` por `nicht`, `s+on` por `schon`, `shodd` por `should` (2026-12-26).
+
+    É o irmão de `acento_largo` para as outras classes em que o par cai. A casa (`c6`, `f3`) é uma classe só, e larga de
+    verdade: quem a separa do `ch` são os pedaços, que no lance não dizem `ch`. Os outros pares só entram na palavra de
+    letras que passa a existir com eles. O resultado fica numa caixa só, como a ligadura.
+    """
+    saida = list(lidos)
+    if not PAR_LARGO or xh <= 0 or len(lidos) != len(caixas):
+        return saida
+    largos = [k for k, (char, _) in enumerate(lidos) if _par_possivel(char) and _larga_demais(caixas[k], xh, LARGURA_DO_PAR_LARGO)]
+    if not largos:
+        return saida
+
+    from .dicionario import palavras
+    from .figurina_em_palavra import leituras_da_caixa
+    from .palavras_curtas import conhecida_ou_curta
+
+    for inicio, fim in palavras(caixas, lidos):
+        for k in (k for k in largos if inicio <= k < fim):
+            antes, depois = ("".join(c for c, _ in p) for p in (saida[inicio:k], saida[k + 1 : fim]))
+            if not any(c.islower() for c in antes[-1:] + depois[:1]) and not antes[-1:].isupper():
+                continue
+            leituras = leituras_da_caixa(caixas[k], binaria, ler_pedacos, xh=xh, abre_a_palavra=False)
+            prob = max((p for p, t in leituras if t == "ch"), default=0.0)
+            if prob >= CERTEZA_DO_CH:
+                saida[k] = ("ch", prob)
+                continue
+            letras = sum(c.isalpha() for c in antes + depois)
+            if letras < 2 or any(c.isdigit() for c in antes + depois) or conhecida_ou_curta(f"{antes}{lidos[k][0]}{depois}", lexico):
+                continue
+            if len(lidos[k][0]) == 2 and len(antes) <= 2 and not depois[:1].isalpha():  # `Tae1`, `Sbd7`
+                continue
+            minimo = CABEM_TRES[1] if caixas[k].largura > CABEM_TRES[0] * xh else 0.0
+            for prob, par in leituras:
+                if prob >= minimo and len(par) == 2 and par.isascii() and par.isalpha() and conhecida_ou_curta(f"{antes}{par}{depois}", lexico):
+                    saida[k] = (par, prob)
+                    break
+    return saida
+
+
+def _par_possivel(char: str) -> bool:
+    """`d`, `+`, ou a classe que é uma casa."""
+    return char in ("d", "+") or (len(char) == 2 and char[0] in "abcdefgh" and char[1] in "12345678")
+
+
 def _acentuada(char: str) -> bool:
     return len(char) == 1 and char.islower() and unicodedata.decomposition(char) != ""
 
 
-def _larga_demais(caixa: Caixa, xh: float) -> bool:
+def _larga_demais(caixa: Caixa, xh: float, largura: tuple[float, float] = LARGURA_DO_ACENTO_LARGO) -> bool:
     return (
-        LARGURA_DO_ACENTO_LARGO[0] * xh <= caixa.largura <= LARGURA_DO_ACENTO_LARGO[1] * xh
+        largura[0] * xh <= caixa.largura <= largura[1] * xh
         and ALTURA_DO_ACENTO_LARGO[0] * xh <= caixa.altura <= ALTURA_DO_ACENTO_LARGO[1] * xh
     )
 

@@ -508,5 +508,66 @@ class AcentoLargoTests(unittest.TestCase):
             self.assertEqual(self._lido("c", "h"), "niát")
 
 
+class ParLargoTests(unittest.TestCase):
+    """`nac6` por `nach`, `shodd` por `should`: a caixa é larga demais para uma letra, ou não é uma casa."""
+
+    XH = 20
+    LEXICO = frozenset({"nicht", "should", "sofa"})
+
+    def _lido(self, palavra: list[str], k: int, par: str, *, p: float = 0.95, largura: int = 33, altura: int = 30) -> str:
+        """A palavra com a caixa `k` larga, dois blocos ligados por um fio no pé, que se partem em `par`."""
+        binaria = np.zeros((60, 400), dtype=np.uint8)
+        caixas, x = [], 10
+        for n in range(len(palavra)):
+            larg, alt = (largura, altura) if n == k else (14, 20)
+            caixas.append(Caixa(x, 40 - alt, x + larg, 40))
+            x += larg + 3
+        q = caixas[k]
+        meio = q.x1 + largura // 2
+        binaria[20:40, q.x1 : meio - 2] = 255
+        binaria[q.y1 : 40, meio + 2 : q.x2] = 255
+        binaria[39:40, meio - 2 : meio + 2] = 255
+        self.pedidos: list[Caixa] = []
+
+        def ler(pedacos: Sequence[Caixa]) -> list[list[tuple[str, float]]]:
+            self.pedidos.extend(pedacos)
+            return [[(par[0] if c.x1 == q.x1 else par[1], p)] for c in pedacos]
+
+        lidos = [(c, 0.5) for c in palavra]
+        return "".join(t for t, _ in colados.par_largo(lidos, caixas, binaria, self.LEXICO, ler, xh=self.XH))
+
+    def test_o_ch_em_cada_classe_em_que_cai(self) -> None:
+        for char in ("c6", "d", "+"):
+            with self.subTest(char):
+                self.assertEqual(self._lido(["n", "i", char, "t"], 2, "ch"), "nicht")
+                self.assertEqual(self._lido(["x", "a", char], 2, "ch"), "xach", "fora do dicionário também")
+        self.assertEqual(self._lido(["S", "c6", "w", "a"], 1, "ch"), "Schwa")
+
+    def test_o_ch_incerto_nao_entra(self) -> None:
+        self.assertEqual(self._lido(["x", "a", "c6"], 2, "ch", p=0.6), "xac6")
+
+    def test_o_lance_fica(self) -> None:
+        self.assertEqual(self._lido(["S", "c6"], 1, "di"), "Sc6")
+        self.assertEqual(self._lido(["c6"], 0, "ch"), "c6")
+        self.assertEqual(self._lido(["S", "o", "f3"], 2, "fa"), "Sof3", "`sofa` existe, e a casa fecha o lance")
+
+    def test_outro_par_so_se_a_palavra_passa_a_existir(self) -> None:
+        self.assertEqual(self._lido(list("shodd"), 3, "ul", p=0.4), "should")
+        self.assertEqual(self._lido(list("xhodd"), 3, "ul", p=0.99), "xhodd")
+
+    def test_onde_cabem_tres_letras_o_par_tem_de_ser_certo(self) -> None:
+        self.assertEqual(self._lido(list("shodd"), 3, "ul", p=0.4, largura=38), "shodd")
+        self.assertEqual(self._lido(list("shodd"), 3, "ul", p=0.7, largura=38), "should")
+
+    def test_a_letra_de_largura_certa_nem_se_corta(self) -> None:
+        self.assertEqual(self._lido(list("nidt"), 2, "ch", largura=20), "nidt")
+        self.assertEqual(self._lido(list("nimt"), 2, "ch"), "nimt")
+        self.assertEqual(self.pedidos, [])
+
+    def test_a_reversao_desliga(self) -> None:
+        with mock.patch.object(colados, "PAR_LARGO", False):
+            self.assertEqual(self._lido(["n", "i", "c6", "t"], 2, "ch"), "nic6t")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
