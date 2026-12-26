@@ -39,6 +39,13 @@ def _marca(folha: tuple[np.ndarray, np.ndarray], c: Caixa, tipo: str) -> None:
         _pinta(folha, c.y1, c.y1 + 4, c.x1 + 2, c.x1 + 14)
     elif tipo == "agudo":
         _pinta(folha, c.y1, c.y1 + 4, c.x1 + 9, c.x1 + 13)
+    elif tipo in ("grudados", "til do Minhas 60", "zero"):  # na binária é uma peça só, e só o cinza tem o meio claro
+        _pinta(folha, c.y1, c.y2 - 20, c.x1, c.x2, cinza=150)
+        for x in {"grudados": (2, 10), "til do Minhas 60": (6, 11), "zero": (2, 10)}[tipo]:
+            _pinta(folha, c.y1, c.y1 + 4, c.x1 + x, c.x1 + x + 3)
+        if tipo == "zero":  # os lados da letra, contínuos do topo ao pé
+            _pinta(folha, c.y1, c.y2, c.x1 + 2, c.x1 + 5)
+            _pinta(folha, c.y1, c.y2, c.x1 + 10, c.x1 + 13)
 
 
 def _ler(palavra: str, k: int, tipo: str, probs: dict[str, float] | None = None, lexico: frozenset[str] = LEXICO) -> str:
@@ -65,6 +72,16 @@ class TremaTests(unittest.TestCase):
     def test_os_pontos_que_a_impressao_juntou(self) -> None:
         self.assertEqual(_ler("Kõnig", 1, "barra"), "König")
 
+    def test_os_pontos_que_so_o_cinza_separa(self) -> None:
+        self.assertEqual(_ler("Kõnig", 1, "grudados"), "König")
+        self.assertEqual(_ler("K6nig", 1, "grudados"), "König")
+        with mock.patch.object(trema, "PONTOS_NO_CINZA", False):
+            self.assertEqual(_ler("Kõnig", 1, "grudados"), "Kõnig")
+
+    def test_o_que_nao_sao_pontos_no_cinza(self) -> None:
+        self.assertEqual(_ler("Kõnig", 1, "til do Minhas 60"), "Kõnig", "os picos do til ficam à direita")
+        self.assertEqual(_ler("K0nig", 1, "zero"), "K0nig", "não há vão debaixo do topo do zero")
+
     def test_o_til_e_o_agudo_ficam(self) -> None:
         for palavra, k in (("peões", 2), ("pãe", 1)):
             self.assertEqual(_ler(palavra, k, "til"), palavra)
@@ -80,6 +97,9 @@ class TremaTests(unittest.TestCase):
 
     def test_a_vogal_ja_escrita_fica_no_empate(self) -> None:
         self.assertEqual(_ler("ware", 1, "pontos", {"õ": 0.35, "a": 0.26}), "wäre")
+
+    def test_o_a_ja_escrito_que_o_modelo_ve_como_o(self) -> None:
+        self.assertEqual(_ler("wahrend", 1, "pontos", {"õ": 0.95, "a": 0.02}), "während")
 
     def test_o_dicionario_que_trocou_uber_por_ober(self) -> None:
         with mock.patch.dict(trema.VOGAIS, {"ü": "u"}):

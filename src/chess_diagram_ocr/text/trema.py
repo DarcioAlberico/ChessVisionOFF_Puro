@@ -12,6 +12,11 @@ soltos, do mesmo tamanho e na mesma altura; nos seis em português, espanhol e f
 Quando a impressão juntou os pontos numa barra, o meio dela é mais claro que as pontas: até 0,62 na barra do trema, e
 de 0,67 para cima no circunflexo e no til (`MEIO_DA_BARRA`).
 
+**O cinza vê o que a binária juntou** (2026-12-26, *Gunderam* e *Brinckmann*): ali um ponto encosta no outro ou no corpo da
+letra, e não há duas peças para contar (`Mõglichkeit`, `k6nnen`). No cinza continuam dois picos escuros, com um meio mais
+claro, e entre eles e o corpo passa uma linha clara **de ponta a ponta**: o `0`, o `B` e o `6` têm ali os lados da letra.
+Em 112 folhas de 13 livros, nenhum livro sem trema passa, salvo o til do *Minhas 60*, que tem os picos à direita.
+
 A imagem diz que há trema; **qual das três vogais** é a que o modelo pôs na frente, somando os acentos dela (`6` e `0`
 contam para o `o`). Entre duas vogais possíveis, vale a que forma palavra (`wõhrend` é `während`, não `wöhrend`), e soma
 baixa só vale assim.
@@ -40,6 +45,35 @@ LARGURA = (0.7, 1.35)
 
 MEIO_DA_BARRA = 0.62
 """Tinta do meio da barra sobre a da ponta mais clara, no cinza. Trema junto: 0,19 a 0,62; til e circunflexo: 0,67 a 1."""
+
+PONTOS_NO_CINZA = True
+"""`False` deixa só a contagem na binária."""
+
+ALTURA_NO_CINZA = 1.7
+"""Em alturas-de-x: só a minúscula. Na maiúscula o alto do corpo não está a uma altura-de-x do pé."""
+
+PICO = 0.5
+"""Tinta do ponto mais claro, com 0 no papel e 1 na tinta cheia."""
+
+PICOS_IGUAIS = 0.75
+"""O ponto mais claro sobre o mais escuro."""
+
+MEIO_NO_CINZA = 0.8
+"""Tinta do meio sobre a do ponto mais claro: 0,1 a 0,79."""
+
+VAO_NO_CINZA = 0.75
+"""O ponto mais escuro da linha mais clara debaixo dos pontos, sobre o ponto: 0,25 a 0,72; no `0` e no `B`, 0,9 para cima."""
+
+BORDA_NO_CINZA = 0.5
+"""Tinta das bordas da faixa, sobre o ponto. O traço do vizinho que entrou na caixa enche a borda."""
+
+CENTRO = (7.5, 10.5)
+"""O centro dos dois picos, na caixa de 20 colunas. O til do *Minhas 60* tem 11."""
+
+DISTANCIA = (5, 11)
+"""Entre os dois picos, nas mesmas colunas."""
+
+_LADO = 20
 
 SOMA_CERTA = 0.3
 """Soma da vogal que dispensa o dicionário."""
@@ -92,13 +126,41 @@ def _barra_de_pontos(marcas: Sequence[_Marca], cinza: np.ndarray) -> bool:
     return bool(tinta[w // 3 : w - w // 3].min() <= MEIO_DA_BARRA * pontas)
 
 
+def _pontos_no_cinza(cinza: np.ndarray, *, xh: float) -> bool:
+    """Dois picos escuros em cima do corpo, com o meio e a linha de baixo mais claros que eles?"""
+    altura = cinza.shape[0]
+    if not PONTOS_NO_CINZA or altura > ALTURA_NO_CINZA * xh:
+        return False
+    tinta = 255.0 - cinza.astype(np.float32)
+    papel, cheia = (float(v) for v in np.percentile(tinta, (5, 95)))
+    linhas = round(_LADO * altura / xh)
+    alto = linhas - _LADO  # o que sobra em cima da altura-de-x
+    if cheia - papel < 1.0 or alto < 3:
+        return False
+    modo = cv2.INTER_AREA if altura > linhas else cv2.INTER_LINEAR
+    folha = cv2.resize(np.clip((tinta - papel) / (cheia - papel), 0.0, 1.0), (_LADO, linhas), interpolation=modo)
+    pontos = max(2, round(0.6 * alto))
+    faixa = folha[:pontos].mean(axis=0)
+    esquerda, direita = int(faixa[: _LADO // 2].argmax()), _LADO // 2 + int(faixa[_LADO // 2 :].argmax())
+    claro, escuro = sorted((float(faixa[esquerda]), float(faixa[direita])))
+    if claro < PICO or claro < PICOS_IGUAIS * escuro:
+        return False
+    no_lugar = CENTRO[0] <= (esquerda + direita) / 2 <= CENTRO[1] and DISTANCIA[0] <= direita - esquerda <= DISTANCIA[1]
+    meio = float(faixa[esquerda : direita + 1].min())
+    vao = float(folha[pontos - 1 : alto + 3].max(axis=1).min())
+    borda = float(max(faixa[0], faixa[-1]))
+    return no_lugar and meio <= MEIO_NO_CINZA * claro and vao <= VAO_NO_CINZA * claro and borda <= BORDA_NO_CINZA * claro
+
+
 def tem_trema(tinta: np.ndarray, cinza: np.ndarray, *, xh: float) -> bool:
     """O recorte apertado de uma caixa é uma letra com dois pontos em cima? `cinza` é escuro na tinta."""
     altura, largura = tinta.shape
     if not (ALTURA[0] * xh <= altura <= ALTURA[1] * xh and LARGURA[0] * xh <= largura <= LARGURA[1] * xh):
         return False
     marcas, corpo = _marcas(tinta)
-    return corpo == 1 and (_dois_pontos(marcas, altura, largura) or _barra_de_pontos(marcas, cinza))
+    if corpo == 1 and (_dois_pontos(marcas, altura, largura) or _barra_de_pontos(marcas, cinza)):
+        return True
+    return _pontos_no_cinza(cinza, xh=xh)
 
 
 def vogal(palavra: str, k: int, somas: dict[str, float], lexico: frozenset[str]) -> str | None:
@@ -157,11 +219,12 @@ def corrigir(
                     continue
             somas = {v: float(probs[k, c].sum()) for v, c in colunas.items()}
             nova = vogal(palavra, posicao, somas, lexico)
-            if nova == "ö" and tem_haste(caixa, cinza, xh=xh):  # o `a` de um andar, que o modelo vê como `o`
-                nova = "ä"
+            if nova == "ö":  # o `a` de um andar, que o modelo vê como `o`; `spater` já pode ter vindo com ele
+                com_a = atual == "a" and _existe(palavra[:posicao] + "ä" + palavra[posicao + 1 :], lexico)
+                nova = "ä" if com_a or tem_haste(caixa, cinza, xh=xh) else nova
             if nova is not None:
                 saida[k] = (nova.upper() if atual.isupper() else nova, max(max(somas.values()), saida[k][1]))
     return saida
 
 
-__all__ = ["LIGADO", "MEIO_DA_BARRA", "SOMA_CERTA", "SOMA_MINIMA", "corrigir", "tem_trema", "vogal"]
+__all__ = ["LIGADO", "MEIO_DA_BARRA", "PONTOS_NO_CINZA", "SOMA_CERTA", "SOMA_MINIMA", "corrigir", "tem_trema", "vogal"]
