@@ -155,6 +155,11 @@ class FiacaoTests(unittest.TestCase):
         desenho = [N, ("õ", 16, 28, 0, 3), A, E, N]
         self.assertEqual(_ler(desenho), "nöaen")
 
+    def test_o_eszett(self) -> None:
+        """`daB`: a altura-de-x e o léxico têm de chegar até ele, e o dicionário não pode desfazê-lo."""
+        desenho = [N, A, ("B", 18, 28, 0, 3), E, N]
+        self.assertEqual(_ler(desenho, frozenset({"nassen"})), "naßen")
+
     def test_a_ligadura(self) -> None:
         desenho = [("fi", 14, 28, 0, 1), ("1", 7, 20, 0, 3), ("r", 9, 20, 0, 3), ("s", 10, 20, 0, 3), ("t", 8, 26, 0, 3), A, E]
         self.assertEqual(_ler(desenho), "firstae")

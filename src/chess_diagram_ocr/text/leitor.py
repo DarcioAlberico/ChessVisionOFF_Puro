@@ -184,6 +184,7 @@ from . import confianca_palavra as _confianca_palavra
 from . import dicionario as _dicionario
 from . import empilhados as _empilhados
 from . import espacado as _espacado
+from . import eszett as _eszett
 from . import faixas as _faixas_mod
 from . import figurina_em_palavra as _figurina
 from . import fronteira as _fronteira
@@ -683,6 +684,7 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
         lidos = _dicionario.corrigir(lidos, probs, grupo, i2c, lexico)
     # Depois do dicionário, cuja lista em alemão perdeu os tremas: ele troca `über` por `ober`.
     lidos = _trema.corrigir(lidos, probs, grupo, i2c, classificacao.binaria, classificacao.cinza, lexico, xh=xh)  # `Kõnig`, `K6nig`
+    lidos = _eszett.corrigir(lidos, grupo, lexico, xh=xh)  # `daB`, `läBt`: depois do trema, que a palavra precisa ter
     # Daqui em diante `probs` não casa mais com as caixas: duas delas podem virar uma.
     caixas, lidos = _ligadura.corrigir(lidos, grupo)  # `fi1rst` (S-733)
     if lexico:
