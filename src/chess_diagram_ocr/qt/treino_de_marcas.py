@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import cv2
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog,
     QGridLayout,
@@ -91,6 +91,18 @@ def _duracao(segundos: float) -> str:
     return f"{minutos // 60} h {minutos % 60:02d} min" if minutos >= 60 else f"{max(1, minutos)} min"
 
 
+class _Carteiro(QObject):
+    """Quem emite de dentro da thread, no lugar da janela.
+
+    Emitir num objeto que o laço de eventos está apagando é ler memória já liberada, e derruba o processo;
+    nele já apagado, é `RuntimeError` no meio do treino. Este não tem pai, e a thread o segura até acabar:
+    janela apagada, o Qt desfaz a ligação e o aviso não chega a ninguém.
+    """
+
+    andou = pyqtSignal(str, int, int)
+    acabou = pyqtSignal(object)
+
+
 class JanelaDoModeloDeMarcas(QDialog):
     """A janela do modelo de marcas. Ver o cabeçalho do módulo."""
 
@@ -134,6 +146,9 @@ class JanelaDoModeloDeMarcas(QDialog):
         self._montar()
         self._andou.connect(self._chegou_progresso)
         self._acabou.connect(self._chegou_rodada)
+        self._carteiro = _Carteiro()
+        self._carteiro.andou.connect(self._andou)
+        self._carteiro.acabou.connect(self._acabou)
 
     # ------------------------------------------------------------------------------- a tela
 
@@ -253,6 +268,8 @@ class JanelaDoModeloDeMarcas(QDialog):
         if self.rodando:
             return
         self._cancelar = threading.Event()
+        # Sem a janela ninguém recebe o modelo: o treino para, com a melhor época já gravada.
+        self.destroyed.connect(self._cancelar.set)
         self.rodada = None
         self.tabela.setRowCount(0)
         self.lbl_veredito.setText("")
@@ -291,7 +308,7 @@ class JanelaDoModeloDeMarcas(QDialog):
 
     def _dizer(self, frase: str, feito: int, total: int) -> None:
         """Da thread: a barra, o rótulo e o rodapé."""
-        self._andou.emit(frase, feito, total)
+        self._carteiro.andou.emit(frase, feito, total)
         if self._ficha is not None:
             self._ficha.update(frase, feito=feito, total=total)
 
@@ -303,7 +320,7 @@ class JanelaDoModeloDeMarcas(QDialog):
             logger.exception("Treino do modelo de marcas falhou.")
             rodada = RodadaDoTreino(mensagem=f"O treino falhou: {exc}")
         finally:
-            self._acabou.emit(rodada or RodadaDoTreino(mensagem="O treino parou com um erro inesperado; veja o log."))
+            self._carteiro.acabou.emit(rodada or RodadaDoTreino(mensagem="O treino parou com um erro inesperado; veja o log."))
 
     def _rodada(self, epocas: int, tabuleiros: int | None, cancelar: threading.Event) -> RodadaDoTreino:
         from chess_diagram_ocr.detector_de_marcas import sugerir_marcas
