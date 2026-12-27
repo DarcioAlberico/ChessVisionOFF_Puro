@@ -180,6 +180,7 @@ from . import boxes as _boxes
 from . import caixa_alta as _caixa_alta
 from . import camada as _camada
 from . import camada_prosa as _camada_prosa
+from . import casa_baixa as _casa_baixa
 from . import colados as _colados
 from . import colunas as _colunas
 from . import confianca_palavra as _confianca_palavra
@@ -696,6 +697,8 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     lidos = _colados.haste_colada(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `Bhck`, `smdy`, `agamst`
     lidos = _colados.m_alto(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `me` por `the`, `omer` por `other`
     lidos = _colados.acento_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `niát` por `nicht`
+    # Antes da figurina, que pergunta ao dicionário pelo resto da palavra: `S♔waf2`.
+    lidos = _casa_baixa.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `dif8er`, `Schwaf2`
     lidos = _figurina.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `s♔warz`, `♔is`
     # Depois do `ch` e do `th`, que dão ao dicionário o resto da palavra: `Sáwan`, `Schwan`, `Schwarz`.
     lidos = _n_largo.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `Schwan`, `un` por `um`

@@ -169,6 +169,7 @@ palavra, e quem monta parágrafo não sabe o que é um pixel.
 | `n_largo.py` | O `rz`, o `rs`, o `ra` e o `m` lidos `n` (`Schwan`, `joueun`, `un`): caixa de uma altura-de-x e meia não é `n`. |
 | `s_oito.py` | O `s`, o `a` e o `S` lidos `8` (`8ich`, `h8t`, `8f3`): a altura do `x`, ou a hesitação do modelo no começo da palavra. |
 | `algarismo_descido.py` | O `g` lido `8` ou `9`, e o `o` com a perna do vizinho (`Krie8e`, `imp9rtant`): algarismo não desce da linha. |
+| `casa_baixa.py` | O par colado que sai casa do tabuleiro (`dif8er` por `dieser`, `Schwaf2`): tem a altura do `x`, e a casa, a do algarismo. |
 | `trema.py` | O trema do alemão contado na imagem: dois pontos em cima da vogal (`Kõnig`, `K6nig`, `wahrend`). |
 | `acento.py` | Til contra trema, circunflexo contra agudo: a letra certa com o acento errado (S-735). |
 | `arbitro.py` | O árbitro de notação: a gramática, a continuidade e a legalidade decidem o lance disputado (S-729, S-743). |

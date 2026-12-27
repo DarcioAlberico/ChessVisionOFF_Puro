@@ -190,6 +190,11 @@ class FiacaoTests(unittest.TestCase):
         """O `8` que desce 9 px da linha, com o `g` de segundo palpite."""
         self.assertEqual(_ler([N, A, E, ("8", 18, 20, 9, 3, "g"), E]), "naege")
 
+    def test_a_casa_baixa(self) -> None:
+        """O `f7` com a altura das letras em volta: é o par que se lê nas duas metades."""
+        with mock.patch("chess_diagram_ocr.text.casa_baixa._pares_da_caixa", return_value=([(0.9, "rz")], {})):
+            self.assertEqual(_ler([N, A, E, ("f7", 30, 20, 0, 3), E]), "naerze")
+
     def test_o_trema(self) -> None:
         """`Kõnig`: os dois pontos em cima, com a binária, o cinza e a altura-de-x que têm de chegar até eles."""
         desenho = [N, ("õ", 16, 28, 0, 3), A, E, N]
