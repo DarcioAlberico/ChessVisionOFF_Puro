@@ -9,7 +9,8 @@ decisão por `(página, retângulo em pontos)`, casada por IoU ≥ 0,5 na import
 
 **Guardado como as abas da suíte** (`qt/painel_de_rotulagem.py`): num checkout do tronco a suíte é
 um repositório vizinho e exige Python 3.11; sem ela, gravar a amostra continua gravando a amostra
-e a decisão não é registrada -- com o motivo no log, nunca uma caixa. O `import` é resolvido
+e a decisão fica guardada em `data/posicoes_do_livro.json` (`posicoes_do_livro.py`) até uma janela que
+enxerga a suíte a entregar (`entregar_guardadas`, chamada antes de exportar e de importar). O `import` é resolvido
 **por chamada** e num ponto só (`_contrato`), que é o que o teste troca por um falso.
 
 **Em `qt/` e não em `ui/`** de propósito: `tests/test_editor_model.SEM_TKINTER` enumera cada
@@ -25,11 +26,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from chess_diagram_ocr import posicoes_do_livro
 from chess_diagram_ocr.semantics import compose_fen
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ORIGEM", "gravar_decisao", "retangulo_em_pontos"]
+__all__ = ["ORIGEM", "entregar_guardadas", "gravar_decisao", "retangulo_em_pontos"]
 
 ORIGEM = "janela"
 """O `source` da decisão: quem gravou foi a janela do tronco (contrato §1.1)."""
@@ -42,7 +44,7 @@ def _contrato() -> tuple[type, Callable[..., Any]] | None:
     try:
         from caissa.ocr.diagram_decisions import DiagramDecision, record
     except Exception as exc:  # noqa: BLE001 - ImportError, SyntaxError num Python antigo, tudo é "não"
-        logger.info("decisão de diagrama não registrada: a suíte não está ao alcance (%s).", exc)
+        logger.info("a suíte não está ao alcance (%s).", exc)
         return None
     return DiagramDecision, record
 
@@ -80,32 +82,67 @@ def gravar_decisao(
 ) -> Path | None:
     """Registra a posição gravada como decisão daquele diagrama. Devolve o arquivo, ou `None`.
 
+    Sem a suíte, a posição fica guardada deste lado e o arquivo devolvido é o daqui.
+
     Nunca levanta: a amostra **já está** no `labels.csv` quando isto é chamado, e uma exceção
     aqui produziria "falha ao salvar" sobre uma gravação que aconteceu (a mesma regra de
     `PainelDeResultado._gravar_alvo`).
     """
-    contrato = _contrato()
-    if contrato is None:
-        return None
     rect = retangulo_em_pontos(item, dpi)
     if rect is None:
         logger.info("decisão de diagrama não registrada: o item não tem retângulo na página.")
         return None
-    decisao_cls, record = contrato
     lado = "b" if str(side) == "b" else "w"
     try:
-        decisao = decisao_cls(
-            page_index=int(page_index),
-            rect=rect,
-            fen=compose_fen(str(placement).split(" ")[0], lado != "b"),
-            side=lado,
-            decided_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            reviewer=reviewer,
-            source=ORIGEM,
-        )
-        caminho = record(Path(pdf), decisao)
+        campos: dict[str, Any] = {
+            "page_index": int(page_index),
+            "rect": rect,
+            "fen": compose_fen(str(placement).split(" ")[0], lado != "b"),
+            "side": lado,
+            "decided_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "reviewer": reviewer,
+            "source": ORIGEM,
+        }
+        contrato = _contrato()
+        if contrato is None:
+            guardada = {"livro": Path(pdf).name, **campos, "rect": list(rect)}
+            caminho = posicoes_do_livro.guardar([guardada])
+        else:
+            decisao_cls, record = contrato
+            caminho = record(Path(pdf), decisao_cls(**campos))
     except Exception:  # noqa: BLE001 - ver o docstring
         logger.exception("A decisão do diagrama não pôde ser registrada.")
         return None
     logger.info("Decisão do diagrama da página %d registrada em %s.", int(page_index) + 1, caminho)
     return Path(caminho) if caminho is not None else None
+
+
+def _gravar_varias() -> Callable[[Path, list[dict[str, Any]]], Any] | None:
+    """O `record_many` da suíte, ou `None`: sem ela, ou com uma de antes dele, as posições esperam."""
+    try:
+        from caissa.ocr.diagram_decisions import DiagramDecision, record_many
+    except Exception as exc:  # noqa: BLE001 - ver `_contrato`
+        logger.info("as posições guardadas continuam esperando a suíte (%s).", exc)
+        return None
+    return lambda pdf, itens: record_many(pdf, [DiagramDecision.from_dict(item) for item in itens])
+
+
+def entregar_guardadas(pdf: str | Path | None) -> int:
+    """Entrega à suíte as posições deste livro salvas sem ela. Devolve quantas; nunca levanta.
+
+    A que a suíte já tem mais nova fica como está lá (`record_many`). Uma falha não impede a
+    exportação: o livro sai sem elas, o log diz por quê, e elas continuam guardadas.
+    """
+    if pdf is None:
+        return 0
+    try:
+        if not posicoes_do_livro.guardadas(pdf):
+            return 0
+        gravar = _gravar_varias()
+        quantas = 0 if gravar is None else posicoes_do_livro.entregar(pdf, gravar)
+    except Exception:  # noqa: BLE001 - ver o docstring
+        logger.exception("As posições guardadas não puderam ser entregues à suíte.")
+        return 0
+    if quantas:
+        logger.info("%d posições salvas sem a suíte entregues a ela.", quantas)
+    return quantas

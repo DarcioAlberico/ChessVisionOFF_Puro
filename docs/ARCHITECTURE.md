@@ -104,6 +104,7 @@ Da FEN em diante o caminho se divide em três, e todos partem do mesmo `Recogniz
 | `training.py` · `model.py` · `checkpoint.py` | Treino, arquitetura e persistência. `Trainer` roda em etapas nomeadas e `BestEpochPolicy` decide sozinha quando gravar (S-47). `ArchConfig` ganhou os canais de coordenada e a cabeça por tabuleiro (S-62); os dois mudam a `arch_version`, e um checkpoint de um não carrega no outro. |
 | `calibration.py` · `evaluation.py` · `experiments.py` | Medição. |
 | `engine.py` | Motor UCI opcional (Stockfish). |
+| `posicoes_do_livro.py` · `mesmo_lugar.py` | As posições salvas sem a suíte ao alcance, guardadas até a exportação do livro; e quando duas caixas da página são o mesmo diagrama. |
 | `net_correction.py` · `settings.py` | Segunda opinião externa, e a configuração que a autoriza. |
 | `atomic_io.py` | Escrita que não deixa arquivo pela metade. |
 
@@ -626,6 +627,7 @@ duplicado e uma linha para um arquivo que este repositório nunca teve.
 | `data/djvu_convertidos/` | o PDF de cada livro em DjVu já aberto (`djvu_io`). Descartável: apagado, o livro é convertido de novo na abertura seguinte | não — **sob demanda**: nasce ao abrir o primeiro DjVu |
 | `data/importacao/` | o andamento de cada pasta aberta em *Importar imagens*: um `.json` por pasta e origem, com o status e a leitura de cada imagem. O que um lote decidiu vale para os outros, pelo caminho inteiro da imagem | não — **sob demanda**: nasce ao abrir a primeira pasta |
 | `data/marcas/anotacoes.json` | **as marcas impressas nos diagramas**, anotadas à mão na conferência da importação e no Resultado: as de casa por nome da casa e os traços em unidades de casa, pelo SHA-256 da imagem (no Resultado, a do PNG da amostra, que só existe depois do Salvar). É o rótulo do dataset de marcas e fica fora do `labels.csv` de propósito: a marca não é peça. Sem entrada quer dizer que ninguém anotou, e não que a imagem não tem marca. Arquivo ilegível desliga a paleta e nunca é sobrescrito | não — **sob demanda**: nasce na primeira anotação |
+| `data/posicoes_do_livro.json` | as posições salvas na janela que ainda não chegaram à suíte (`posicoes_do_livro.py`); a exportação do livro as entrega e as tira daqui, e `cvoff-posicoes` põe nele as que já estavam no `labels.csv` | não — **sob demanda**: nasce na primeira posição salva sem a suíte |
 | `data/marcas/teste_congelado.json` | **o teste do modelo de marcas**: os diagramas reais anotados, cada um com a amostra, o SHA-256 dela e o gabarito das casas no dia em que entrou (`teste_de_marcas.py`). Só cresce, por `cvoff-marcas congelar`: o caso que já estava não muda quando a imagem é reanotada, e amostra trocada depois do congelamento é acusada na medição. `cvoff-marcas treinar` tira estas amostras do treino, e o modelo treina só com marca sintética | não — **sob demanda**: nasce no primeiro `cvoff-marcas congelar` |
 | `models/*.pt` | checkpoints, com semente, split e métrica gravados | não |
 | `PGN/<livro>.pgn` | as posições aceitas | não |

@@ -17,6 +17,8 @@ faz, e um item cinza sem dica faria a pessoa procurar o defeito na própria máq
 aba Texto (`text/caderno_na_suite.py`), que entram no lugar da leitura dela dessas páginas. Uma
 suíte de antes do R7 não conhece o argumento: `montar` o tira, e o livro sai com a leitura dela,
 como sempre saiu, em vez de a exportação falhar num `TypeError`.
+
+**E as posições salvas sem a suíte também**: `comecar` as entrega antes (`entregar_guardadas`).
 """
 
 from __future__ import annotations
@@ -28,6 +30,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from PyQt6.QtWidgets import QWidget
+
+from chess_diagram_ocr.qt.decisoes_de_diagrama import entregar_guardadas
 
 __all__ = ["COMANDOS", "MOTIVO_AUSENTE", "ExportadorDeLivro", "disponivel", "montar"]
 
@@ -91,6 +95,13 @@ def montar(
             return comecar(*args, **kwargs)
 
         exportador.comecar = _sem_folhas
+    comecar_da_suite = exportador.comecar
+
+    def _com_as_posicoes(pdf_path: Any, *args: Any, **kwargs: Any) -> Any:
+        entregar_guardadas(pdf_path)
+        return comecar_da_suite(pdf_path, *args, **kwargs)
+
+    exportador.comecar = _com_as_posicoes
     exportador.estado.connect(dizer)
     exportador.controles.connect(trancar)
     return exportador

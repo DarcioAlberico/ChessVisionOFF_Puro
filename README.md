@@ -524,6 +524,7 @@ aqui reprova a suite, e a falha imprime o bloco certo.
 - `cvoff-gallery` -- `chess_diagram_ocr.cli.gallery`
 - `cvoff-scan` -- `chess_diagram_ocr.cli.scan`
 - `cvoff-marcas` -- `chess_diagram_ocr.cli.marcas`
+- `cvoff-posicoes` -- `chess_diagram_ocr.cli.posicoes`
 - `cvoff-export-onnx` -- `chess_diagram_ocr.cli.export_onnx`
 - `cvoff-texto-status` -- `chess_diagram_ocr.cli.text_status`
 - `cvoff-texto-placar` -- `chess_diagram_ocr.cli.texto_placar`
