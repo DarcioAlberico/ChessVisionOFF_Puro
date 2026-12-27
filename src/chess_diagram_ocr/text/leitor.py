@@ -205,6 +205,7 @@ from . import paragrafos as _paragrafos
 from . import poeira as _poeira
 from . import quadros as _quadros
 from . import regioes as _regioes
+from . import s_oito as _s_oito
 from . import t_reto as _t_reto
 from . import tesseract as _tesseract
 from . import traco as _traco
@@ -680,6 +681,7 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     lidos = _traco_vertical.eles_colados(lidos, grupo, classificacao.binaria, xh=xh)  # `wiu`, `foUowing`
     # Antes de quem consulta o dicionário: `schwor2en` só vira `schwarzen` com o `z` no lugar.
     lidos = _z_dois.corrigir(lidos, probs, grupo, i2c, lexico, xh=xh)  # `schwar2e`, `2um`
+    lidos = _s_oito.corrigir(lidos, probs, grupo, i2c, lexico, xh=xh)  # `8ich`, `h8t`, `8f3`
     ler_pedacos = _pedacos_de(classificacao.cinza, classificacao.classificador)
     lidos = _colados.par_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `nac6` por `nach`
     lidos = _colados.algarismo_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `Kampf6`, `Schwaf2`

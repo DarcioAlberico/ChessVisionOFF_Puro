@@ -169,6 +169,10 @@ class FiacaoTests(unittest.TestCase):
         with mock.patch("chess_diagram_ocr.text.figurina_em_palavra.leituras_da_caixa", return_value=[(0.95, "es")]):
             self.assertEqual(_ler(desenho), "nesaen")
 
+    def test_o_s_lido_8(self) -> None:
+        """`8ae`: a altura-de-x e as probabilidades têm de chegar até ele."""
+        self.assertEqual(_ler([("8", 15, 20, 0, 3, "s"), A, E, N, N]), "saenn")
+
     def test_o_trema(self) -> None:
         """`Kõnig`: os dois pontos em cima, com a binária, o cinza e a altura-de-x que têm de chegar até eles."""
         desenho = [N, ("õ", 16, 28, 0, 3), A, E, N]
