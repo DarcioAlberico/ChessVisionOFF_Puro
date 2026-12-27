@@ -355,6 +355,12 @@ def main() -> None:
     # ao arquivo -- `stderr`, num processo sem console, não vai a lugar nenhum (S-127).
     borda = instalar_borda()
 
+    # Antes da janela, que pergunta pela suíte ao montar o menu e as abas. Sem ela no caminho,
+    # exportar e importar o livro ficavam cinza em todo checkout.
+    from chess_diagram_ocr.suite_vizinha import por_ao_alcance
+
+    por_ao_alcance()
+
     from PyQt6.QtWidgets import QApplication
 
     from chess_diagram_ocr.qt.janela import JanelaPrincipal

@@ -46,7 +46,8 @@ COMANDOS: tuple[str, ...] = ("importar_livro", "cancelar_importacao", "primeira_
 
 MOTIVO_AUSENTE = (
     "Precisa da suíte Caïssa (caissa.ui.views.importacao), que não está ao alcance deste programa.\n"
-    "No Caissa.exe ela vem junto; num checkout, rode com o Python 3.11 da suíte."
+    "No Caissa.exe ela vem junto; num checkout, ela é procurada na pasta ao lado\n"
+    "(Suite_de_Edicao_de_Xadrez) e precisa do fonttools: uv sync."
 )
 
 

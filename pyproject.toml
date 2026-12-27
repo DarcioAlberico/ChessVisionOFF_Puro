@@ -27,6 +27,9 @@ dependencies = [
     # Faixa estreita (do PR #54): projeto de 2026, com 24 versoes em dois meses, e o que foi
     # medido nos 253 livros do acervo e a 0.43.
     "djvu-rs>=0.43,<0.44",
+    # A suite Caissa, no checkout ao lado (`suite_vizinha`), grava as fontes do EPUB com ele: e a
+    # unica dependencia dela que a exportacao pela janela pede e este projeto nao tinha.
+    "fonttools>=4.50",
     "torch>=2.6",
     "torchvision>=0.21",
     "chess>=1.11",
