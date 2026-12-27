@@ -174,6 +174,7 @@ from ..fontes_de_xadrez import MIN_ROTULOS_DE_EIXO, ROTULO_DE_EIXO
 from . import a_redondo as _a_redondo
 from . import acento as _acento
 from . import admissao as _admissao
+from . import algarismo_descido as _algarismo_descido
 from . import arbitro as _arbitro
 from . import boxes as _boxes
 from . import caixa_alta as _caixa_alta
@@ -698,6 +699,9 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     lidos = _figurina.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `s♔warz`, `♔is`
     # Depois do `ch` e do `th`, que dão ao dicionário o resto da palavra: `Sáwan`, `Schwan`, `Schwarz`.
     lidos = _n_largo.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `Schwan`, `un` por `um`
+    lidos = _algarismo_descido.corrigir(  # `Krie8e`, `imp9rtant`
+        lidos, probs, grupo, i2c, classificacao.binaria, lexico, ler_pedacos, xh=xh
+    )
     lidos = _colados.por_lexico(lidos, grupo, classificacao.binaria, lexico, sem_nomes, ler_pedacos, xh=xh)  # `tums` (S-732)
     if lexico:
         # **Por último entre as correções da imagem**: as de geometria mudam a palavra que o dicionário vai julgar.
