@@ -22,9 +22,15 @@ O formato, por folha::
         {"kind": "text", "style": "heading", "alignment": "center",
          "runs": [{"text": "Capítulo 3", "bold": true}]},
         {"kind": "diagram", "fen": "8/8/8/8/8/8/8/8", "alignment": "center",
+         "rect": [54.7, 89.7, 213.7, 249.1],
          "marks": {"c6": "bolinha-branca", "d4": "x"},
          "strokes": [{"kind": "seta", "from": [5.0, 4.0], "to": [7.0, 2.0]}]},
      ]}
+
+`rect` é o lugar do diagrama na página, em pontos a partir do canto de cima à esquerda, e é por ele que
+os dois lados sabem que falam do mesmo diagrama. A ordem não basta: na página 23 do Caldeira este
+programa lê a coluna da esquerda primeiro e a suíte a da direita, e a seta de um diagrama saía no
+outro. Só vem quando a folha tem a caixa; uma suíte de antes dela ignora a chave e casa pela ordem.
 
 `marks` só vem quando o diagrama tem marca impressa: as marcas de casa que o detector clássico e o
 modelo de marcas leram juntos no recorte, nos nomes de `marcas_de_casa` (`bolinha-branca`,
@@ -63,7 +69,7 @@ posição de cada um.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -91,6 +97,12 @@ __all__ = ["Volta", "folha_da_suite", "folhas_para_a_suite", "trazer_da_suite"]
 
 FORMATO = 1
 """A versão do formato que `caissa.export.page_texts` lê. Muda junto com a de lá, nunca sozinha."""
+
+Lugar = tuple[float, float, float, float]
+"""`(x0, y0, x1, y1)` na página, em pontos."""
+
+MESMO_LUGAR = 0.5
+"""A sobreposição a partir da qual duas caixas são o mesmo diagrama; o mesmo corte de `page_texts`, na suíte."""
 
 _ESTILO: dict[str, str] = {ESTILO_TITULO: "heading", ESTILO_NOTACAO: "notation", ESTILO_LEGENDA: "caption"}
 _ALINHAMENTO: dict[str, str] = {
@@ -130,6 +142,43 @@ def _paragrafo_de_texto(pedacos: list[tuple[Corrida, str]]) -> dict[str, Any] | 
     }
 
 
+def _lugar(caixa: object) -> Lugar | None:
+    """A caixa como quatro números com área, ou `None`: a caixa zerada é "não se sabe onde está"."""
+    if not isinstance(caixa, list | tuple) or len(caixa) != 4:
+        return None
+    try:
+        x0, y0, x1, y1 = (float(v) for v in caixa)
+    except (TypeError, ValueError):
+        return None
+    return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+
+
+def _sobreposicao(a: Lugar, b: Lugar) -> float:
+    """A interseção sobre a união de duas caixas com área."""
+    largura = min(a[2], b[2]) - max(a[0], b[0])
+    altura = min(a[3], b[3]) - max(a[1], b[1])
+    if largura <= 0 or altura <= 0:
+        return 0.0
+    comum = largura * altura
+    return comum / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - comum)
+
+
+def _diagrama_de_cada_marca(marcas: Sequence[Lugar | None], diagramas: Sequence[Lugar | None]) -> list[int]:
+    """Para cada marca, qual diagrama ela é: o que está no mesmo lugar; sem lugar, o próximo que sobra.
+
+    As duas listas têm o mesmo tamanho (`_origem_para`), e cada diagrama fica com uma marca só.
+    """
+    achado: dict[int, int] = {}
+    pares = sorted(
+        (-_sobreposicao(m, d), i, j) for i, m in enumerate(marcas) for j, d in enumerate(diagramas) if m is not None and d is not None
+    )
+    for menos, i, j in pares:
+        if -menos >= MESMO_LUGAR and i not in achado and j not in achado.values():
+            achado[i] = j
+    sobram = [j for j in range(len(diagramas)) if j not in achado.values()]
+    return [achado[i] if i in achado else sobram.pop(0) for i in range(len(marcas))]
+
+
 def paragrafos_da_folha(doc: DocumentoRico) -> list[dict[str, Any]]:
     """Os parágrafos da folha, na ordem da tela, com os diagramas no lugar em que estão. Pura.
 
@@ -157,6 +206,9 @@ def paragrafos_da_folha(doc: DocumentoRico) -> list[dict[str, Any]]:
                 "fen": placement,
                 "alignment": _ALINHAMENTO.get(alinhamento_efetivo(corrida), ""),
             }
+            lugar = _lugar(getattr(bloco, "bbox", None))
+            if lugar is not None:
+                diagrama["rect"] = list(lugar)
             marcas = dict(getattr(bloco, "marcas", ()) or ())
             if marcas:
                 diagrama["marks"] = marcas
@@ -217,7 +269,12 @@ def _origem_para(paragrafos: list[Mapping[str, Any]], origem: PaginaLida | None,
     if origem is not None and len(origem.diagramas) == len(marcas):
         return origem
     blocos = tuple(
-        BlocoDeDiagrama(indice=k, procedencia="humano", placement=str(marca.get("fen", "")).split(" ")[0])
+        BlocoDeDiagrama(
+            indice=k,
+            procedencia="humano",
+            placement=str(marca.get("fen", "")).split(" ")[0],
+            bbox=_lugar(marca.get("rect")) or (0.0, 0.0, 0.0, 0.0),
+        )
         for k, marca in enumerate(marcas)
     )
     return PaginaLida(documento=livro, pagina=pagina, colunas=(Coluna(indice=0, blocos=blocos),))
@@ -227,8 +284,8 @@ def folha_da_suite(dados: Mapping[str, Any], *, origem: PaginaLida | None = None
     """Uma folha no formato da suíte, de volta a documento do caderno. O inverso de `folha_para_a_suite`.
 
     O texto é `humano` -- uma pessoa o escreveu na revisão -- e cada parágrafo é separado do seguinte
-    como o leitor separa os blocos. A marca de cada diagrama aponta para o diagrama da origem na
-    mesma ordem. `ValueError` para um formato que este programa não conhece.
+    como o leitor separa os blocos. A marca de cada diagrama aponta para o diagrama da origem
+    no mesmo lugar da página, ou na mesma ordem quando um dos lados não diz o lugar. `ValueError` para um formato que este programa não conhece.
     """
     versao = dados.get("format", FORMATO)
     if versao != FORMATO:
@@ -236,15 +293,13 @@ def folha_da_suite(dados: Mapping[str, Any], *, origem: PaginaLida | None = None
     pagina = int(dados["page_index"])
     paragrafos = list(dados.get("paragraphs", ()))
     base = _origem_para(paragrafos, origem, livro=livro, pagina=pagina)
-    diagramas = [i for i, bloco in enumerate(base.blocos) if isinstance(bloco, BlocoDeDiagrama)]
+    diagramas = [(i, _lugar(bloco.bbox)) for i, bloco in enumerate(base.blocos) if isinstance(bloco, BlocoDeDiagrama)]
+    marcas = [_lugar(p.get("rect")) for p in paragrafos if p.get("kind") == "diagram"]
+    destino = iter([diagramas[j][0] for j in _diagrama_de_cada_marca(marcas, [lugar for _, lugar in diagramas])])
     corridas: list[Corrida] = []
-    proximo = 0
     for paragrafo in paragrafos:
         if paragrafo.get("kind") == "diagram":
-            if proximo >= len(diagramas):  # pragma: no cover - `_origem_para` garante as marcas
-                continue
-            indice = diagramas[proximo]
-            proximo += 1
+            indice = next(destino)
             pedaco = [Corrida(texto=base.blocos[indice].texto, bloco=indice, tipo=DIAGRAMA)]
         else:
             estilo = _ESTILO_DE_VOLTA.get(str(paragrafo.get("style", "")), "")
