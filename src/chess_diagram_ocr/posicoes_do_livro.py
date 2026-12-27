@@ -45,6 +45,14 @@ DIFERENCA_MAXIMA = 1.0
 """Diferença média de cinza, no recorte reduzido, até onde os dois são a mesma imagem. Medido em 22
 páginas de três livros: o mesmo diagrama dá 0,0; o vizinho mais parecido, 4,5; outro volume, 26,9."""
 
+SEMELHANCA_MINIMA = 0.75
+VANTAGEM_MINIMA = 0.2
+"""O corte do recorte que não é idêntico (2026-12-27). Das 297 posições que a igualdade deixava de fora,
+157 passam. Em 678 diagramas com vizinho na página, tirado o certo, a regra aceitaria outro em 4."""
+
+FOLGA_DO_RECORTE = 6
+"""Quanto o recorte de antes pode estar deslocado do de hoje, em pontos do lado reduzido."""
+
 
 class Decisao(TypedDict):
     """O `DiagramDecision` da suíte, com o livro ao lado."""
@@ -146,17 +154,45 @@ def _reduzida(imagem_rgb: np.ndarray) -> np.ndarray:
     return np.asarray(cv2.resize(cinza, (LADO, LADO), interpolation=cv2.INTER_AREA), dtype=np.float32)
 
 
+def _sem_o_quadriculado(imagem_rgb: np.ndarray) -> np.ndarray:
+    """As peças sem o fundo: tira de cada ponto a mediana dele nas casas da mesma cor.
+
+    Sem isto dois tabuleiros quase vazios se parecem pelo xadrez das casas: 0,815 entre duas posições
+    diferentes de *Secrets of Chess Training*, que assim caem a 0,126.
+    """
+    casas = _reduzida(imagem_rgb).reshape(4, LADO // 4, 4, LADO // 4)
+    fundo = np.median(casas, axis=(0, 2), keepdims=True)
+    return np.asarray((casas - fundo).reshape(LADO, LADO), dtype=np.float32)
+
+
+def semelhanca(recorte: np.ndarray, candidato: np.ndarray) -> float:
+    """De -1 a 1, na melhor posição do recorte dentro de `FOLGA_DO_RECORTE` pontos do candidato."""
+    miolo = _sem_o_quadriculado(recorte)[FOLGA_DO_RECORTE:-FOLGA_DO_RECORTE, FOLGA_DO_RECORTE:-FOLGA_DO_RECORTE]
+    return float(cv2.matchTemplate(_sem_o_quadriculado(candidato), miolo, cv2.TM_CCOEFF_NORMED).max())
+
+
 def igual_a(recorte: np.ndarray, candidatos: Sequence[np.ndarray], numero: int) -> int | None:
     """Qual dos diagramas da página é o recorte salvo, ou `None`.
 
     Dois diagramas idênticos na mesma folha (a posição repetida na solução) empatam, e aí decide o
     `numero` (base 0) com que ele foi salvo; se nem o número está entre os empatados, não se adivinha.
+
+    Sem nenhum idêntico, o recorte pode ter sido salvo quando o detector cortava a moldura noutro lugar.
+    Aí vale o mais parecido, se passar de `SEMELHANCA_MINIMA`, com `VANTAGEM_MINIMA` sobre o segundo, e
+    for o do mesmo `numero`: a posição de um lance depois, na mesma página, também se parece.
     """
     alvo = _reduzida(recorte)
     iguais = [i for i, c in enumerate(candidatos) if float(np.abs(alvo - _reduzida(c)).mean()) <= DIFERENCA_MAXIMA]
     if len(iguais) == 1:
         return iguais[0]
-    return numero if numero in iguais else None
+    if iguais:
+        return numero if numero in iguais else None
+    if not 0 <= numero < len(candidatos):
+        return None
+    notas = [semelhanca(recorte, c) for c in candidatos]
+    segunda = max((nota for i, nota in enumerate(notas) if i != numero), default=-1.0)
+    aceita = notas[numero] >= SEMELHANCA_MINIMA and notas[numero] - segunda >= VANTAGEM_MINIMA
+    return numero if aceita else None
 
 
 @dataclass
