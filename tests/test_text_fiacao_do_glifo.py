@@ -173,6 +173,14 @@ class FiacaoTests(unittest.TestCase):
         """`8ae`: a altura-de-x e as probabilidades têm de chegar até ele."""
         self.assertEqual(_ler([("8", 15, 20, 0, 3, "s"), A, E, N, N]), "saenn")
 
+    def test_o_pedaco_cortado(self) -> None:
+        """`Sdiwarz`: o que ele devolve tem de ser o que a linha lê, e a binária e a altura-de-x têm de chegar até ele."""
+        with mock.patch("chess_diagram_ocr.text.pedaco_cortado.corrigir") as corrigir:
+            corrigir.side_effect = lambda lidos, *_a, **_k: [("c", 0.9), *lidos[1:]]
+            self.assertEqual(_ler([N, A, E, N]), "caen")
+        self.assertEqual(corrigir.call_args.args[2].ndim, 2)
+        self.assertEqual(corrigir.call_args.kwargs["xh"], 20)
+
     def test_o_trema(self) -> None:
         """`Kõnig`: os dois pontos em cima, com a binária, o cinza e a altura-de-x que têm de chegar até eles."""
         desenho = [N, ("õ", 16, 28, 0, 3), A, E, N]

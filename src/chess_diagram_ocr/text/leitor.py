@@ -202,6 +202,7 @@ from . import negrito as _negrito
 from . import notacao as _notacao
 from . import numero as _numero
 from . import paragrafos as _paragrafos
+from . import pedaco_cortado as _pedaco_cortado
 from . import poeira as _poeira
 from . import quadros as _quadros
 from . import regioes as _regioes
@@ -679,6 +680,7 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
         lidos = _caixa_alta.coerente(lidos, probs, grupo, i2c, sem_nomes)  # `DEFEsA`, versalete (S-731)
     xh = _caixa_alta.x_height_da_linha([c.altura for c in grupo], [c for c, _ in lidos], escala=escala)
     lidos = _traco_vertical.eles_colados(lidos, grupo, classificacao.binaria, xh=xh)  # `wiu`, `foUowing`
+    lidos = _pedaco_cortado.corrigir(lidos, grupo, classificacao.binaria, lexico, xh=xh)  # `Sdiwarz`, `dodi`, `SChwan`
     # Antes de quem consulta o dicionário: `schwor2en` só vira `schwarzen` com o `z` no lugar.
     lidos = _z_dois.corrigir(lidos, probs, grupo, i2c, lexico, xh=xh)  # `schwar2e`, `2um`
     lidos = _s_oito.corrigir(lidos, probs, grupo, i2c, lexico, xh=xh)  # `8ich`, `h8t`, `8f3`
