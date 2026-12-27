@@ -455,9 +455,11 @@ class VisorTests(unittest.TestCase):
 def _esperar_as_marcas() -> None:
     """Espera a leitura das marcas que a página lida disparou: ela carrega um modelo, e numa máquina
     ocupada passa do prazo com que o `conftest` cobra as threads."""
-    for thread in threading.enumerate():
-        if thread.name == "marcas-dos-diagramas":
-            thread.join(timeout=60)
+    esperar_ate(
+        lambda: all(thread.name != "marcas-dos-diagramas" for thread in threading.enumerate()),
+        limite_s=60,
+        o_que="o fim da leitura das marcas",
+    )
 
 
 class JanelaTests(unittest.TestCase):
