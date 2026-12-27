@@ -73,6 +73,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ..mesmo_lugar import MESMO_LUGAR, sobreposicao
 from . import correcao
 from .caderno import EDITADA, GRAVADA, IGUAL, LIDA, Caderno, EstadoDaFolha
 from .pagina import BlocoDeDiagrama, Coluna, PaginaLida
@@ -100,9 +101,6 @@ FORMATO = 1
 
 Lugar = tuple[float, float, float, float]
 """`(x0, y0, x1, y1)` na página, em pontos."""
-
-MESMO_LUGAR = 0.5
-"""A sobreposição a partir da qual duas caixas são o mesmo diagrama; o mesmo corte de `page_texts`, na suíte."""
 
 _ESTILO: dict[str, str] = {ESTILO_TITULO: "heading", ESTILO_NOTACAO: "notation", ESTILO_LEGENDA: "caption"}
 _ALINHAMENTO: dict[str, str] = {
@@ -153,16 +151,6 @@ def _lugar(caixa: object) -> Lugar | None:
     return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
 
 
-def _sobreposicao(a: Lugar, b: Lugar) -> float:
-    """A interseção sobre a união de duas caixas com área."""
-    largura = min(a[2], b[2]) - max(a[0], b[0])
-    altura = min(a[3], b[3]) - max(a[1], b[1])
-    if largura <= 0 or altura <= 0:
-        return 0.0
-    comum = largura * altura
-    return comum / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - comum)
-
-
 def _diagrama_de_cada_marca(marcas: Sequence[Lugar | None], diagramas: Sequence[Lugar | None]) -> list[int]:
     """Para cada marca, qual diagrama ela é: o que está no mesmo lugar; sem lugar, o próximo que sobra.
 
@@ -170,7 +158,7 @@ def _diagrama_de_cada_marca(marcas: Sequence[Lugar | None], diagramas: Sequence[
     """
     achado: dict[int, int] = {}
     pares = sorted(
-        (-_sobreposicao(m, d), i, j) for i, m in enumerate(marcas) for j, d in enumerate(diagramas) if m is not None and d is not None
+        (-sobreposicao(m, d), i, j) for i, m in enumerate(marcas) for j, d in enumerate(diagramas) if m is not None and d is not None
     )
     for menos, i, j in pares:
         if -menos >= MESMO_LUGAR and i not in achado and j not in achado.values():

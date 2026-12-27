@@ -271,6 +271,12 @@ milissegundos com os dublês que a suíte usa. A espera existe para o caso norma
 patológico: quem passar disto está vazando, e é o que se quer saber.
 """
 
+THREAD_DAS_MARCAS = "marcas-dos-diagramas"
+ESPERA_DAS_MARCAS = 60.0
+"""A leitura das marcas de uma página lida (`qt/marcas_da_leitura.py`) não é dublê: roda o detector e
+pode carregar um modelo. Toda janela que lê uma página a dispara, ela termina sozinha, e numa máquina
+ocupada passa dos dois segundos acima."""
+
 THREADS_PERMITIDAS = ("pydevd", "asyncio", "ThreadPoolExecutor", "Dummy")
 """Threads que não são do programa: depurador, `asyncio` e o pool que o `pytest-xdist` usa."""
 
@@ -343,6 +349,9 @@ def sem_thread_vazada(request: pytest.FixtureRequest) -> Iterator[None]:
     prazo = time.monotonic() + ESPERA_POR_THREAD
     while time.monotonic() < prazo and (_vivas(antes) or _tarefas_novas(tarefas_antes)):
         time.sleep(0.01)
+    for thread in _vivas(antes):
+        if thread.name == THREAD_DAS_MARCAS:
+            thread.join(ESPERA_DAS_MARCAS)
     vazadas = [t.name for t in _vivas(antes)]
     vazadas += [f"Tarefa «{getattr(tarefa, 'nome', '?')}»" for tarefa in _tarefas_novas(tarefas_antes)]
     if vazadas:

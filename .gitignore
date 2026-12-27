@@ -24,6 +24,7 @@ data/app_tkinter_state.json
 # reintroduziria o endereco fixo que a S-32 existe para eliminar.
 data/settings.json
 data/review_queue.json
+data/posicoes_do_livro.json
 # Miniaturas dos diagramas da fila de revisao (S-22): recorte de PDF protegido, e
 # reconstruivel varrendo o livro de novo.
 data/review_cache/
