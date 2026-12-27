@@ -181,6 +181,11 @@ class FiacaoTests(unittest.TestCase):
         self.assertEqual(corrigir.call_args.args[2].ndim, 2)
         self.assertEqual(corrigir.call_args.kwargs["xh"], 20)
 
+    def test_o_n_largo(self) -> None:
+        """`naern` com o `n` de 34 px: a caixa larga tem de chegar aos pedaços."""
+        with mock.patch("chess_diagram_ocr.text.figurina_em_palavra.leituras_da_caixa", return_value=[(0.95, "rz")]):
+            self.assertEqual(_ler([N, A, E, ("n", 34, 20, 0, 3)]), "naerz")
+
     def test_o_trema(self) -> None:
         """`Kõnig`: os dois pontos em cima, com a binária, o cinza e a altura-de-x que têm de chegar até eles."""
         desenho = [N, ("õ", 16, 28, 0, 3), A, E, N]

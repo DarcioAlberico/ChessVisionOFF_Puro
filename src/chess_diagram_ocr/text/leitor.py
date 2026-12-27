@@ -198,6 +198,7 @@ from . import ligadura as _ligadura
 from . import linhas as _linhas_mod
 from . import marca_fina as _marca_fina
 from . import moldura as _moldura
+from . import n_largo as _n_largo
 from . import negrito as _negrito
 from . import notacao as _notacao
 from . import numero as _numero
@@ -695,6 +696,8 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     lidos = _colados.m_alto(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `me` por `the`, `omer` por `other`
     lidos = _colados.acento_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `niát` por `nicht`
     lidos = _figurina.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `s♔warz`, `♔is`
+    # Depois do `ch` e do `th`, que dão ao dicionário o resto da palavra: `Sáwan`, `Schwan`, `Schwarz`.
+    lidos = _n_largo.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `Schwan`, `un` por `um`
     lidos = _colados.por_lexico(lidos, grupo, classificacao.binaria, lexico, sem_nomes, ler_pedacos, xh=xh)  # `tums` (S-732)
     if lexico:
         # **Por último entre as correções da imagem**: as de geometria mudam a palavra que o dicionário vai julgar.
