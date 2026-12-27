@@ -14,7 +14,6 @@ pularia em toda corrida de CI, que é o defeito que a S-417 nomeia.
 
 from __future__ import annotations
 
-import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -452,16 +451,6 @@ class VisorTests(unittest.TestCase):
         self.assertEqual((800, 1000), (folha.tamanho.width(), folha.tamanho.height()))
 
 
-def _esperar_as_marcas() -> None:
-    """Espera a leitura das marcas que a página lida disparou: ela carrega um modelo, e numa máquina
-    ocupada passa do prazo com que o `conftest` cobra as threads."""
-    esperar_ate(
-        lambda: all(thread.name != "marcas-dos-diagramas" for thread in threading.enumerate()),
-        limite_s=60,
-        o_que="o fim da leitura das marcas",
-    )
-
-
 class JanelaTests(unittest.TestCase):
     """A janela inteira: abrir, navegar, marcar, ler e selecionar."""
 
@@ -483,7 +472,6 @@ class JanelaTests(unittest.TestCase):
             # `addCleanup(janela.close)` abaixo dispara o `closeEvent`, que grava.
             caminho_do_estado=self.pasta / "janela.json",
         )
-        self.addCleanup(_esperar_as_marcas)
         self.addCleanup(janela.deleteLater)
         self.addCleanup(janela.close)
         janela.resize(1000, 700)

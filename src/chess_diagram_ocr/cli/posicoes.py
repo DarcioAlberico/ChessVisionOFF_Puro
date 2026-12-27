@@ -17,17 +17,6 @@ from ..logging_setup import configure_logging, default_log_file
 from . import add_dataset_arguments, add_pdf_dir_argument, add_verbose, cli_errors
 
 
-def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Leva ao livro exportado as posições já salvas no labels.csv.")
-    add_dataset_arguments(parser, splits=False)
-    add_pdf_dir_argument(parser)
-    parser.add_argument("--livro", default="", help="Só os livros com este trecho no nome.")
-    parser.add_argument("--processos", type=int, default=2, help="Quantas páginas reler ao mesmo tempo.")
-    parser.add_argument("--so-contar", action="store_true", help="Relata o que seria recuperado, sem gravar.")
-    add_verbose(parser)
-    return parser.parse_args(argv)
-
-
 def _andou(feitas: int, total: int) -> None:
     if feitas % 50 == 0 or feitas == total:
         print(f"  {feitas} de {total} páginas", flush=True)
@@ -35,7 +24,14 @@ def _andou(feitas: int, total: int) -> None:
 
 @cli_errors
 def main(argv: Sequence[str] | None = None) -> int:
-    args = parse_args(argv)
+    parser = argparse.ArgumentParser(description="Leva ao livro exportado as posições já salvas no labels.csv.")
+    add_dataset_arguments(parser, splits=False)
+    add_pdf_dir_argument(parser)
+    parser.add_argument("--livro", default="", help="Só os livros com este trecho no nome.")
+    parser.add_argument("--processos", type=int, default=2, help="Quantas páginas reler ao mesmo tempo.")
+    parser.add_argument("--so-contar", action="store_true", help="Relata o que seria recuperado, sem gravar.")
+    add_verbose(parser)
+    args = parser.parse_args(argv)
     configure_logging(verbose=args.verbose, log_file=default_log_file())
     entradas = [e for e in LabelStore(args.csv).read() if args.livro.lower() in e.source_pdf.lower()]
     with ProcessPoolExecutor(max_workers=max(1, args.processos)) as grupo:

@@ -204,7 +204,7 @@ remoto que ninguem pediu ainda.
 
 ## Comandos de linha
 
-Depois da instalacao, **49 comandos** ficam disponiveis no ambiente -- a contagem sai de
+Depois da instalacao, **50 comandos** ficam disponiveis no ambiente -- a contagem sai de
 `[project.scripts]` e e conferida por `tests/test_docs.py` (S-135). Todos aceitam `-v` para
 log em nivel DEBUG, e todos falham em pt-BR com codigo de saida por classe (S-126). Os mais
 usados estao no bloco abaixo, com exemplos; a lista inteira vem logo depois dele.
@@ -1208,6 +1208,7 @@ src/chess_diagram_ocr/
   marcas_de_casa.py     as marcas impressas no diagrama (bolinha, estrela, seta...) e o arquivo delas, fora da FEN
   medicao_de_marcas.py  o teste congelado e os alarmes de cada leitor de marca, na mesma regua para o comando e a janela
   model.py              arquitetura do classificador, configuravel por ArchConfig
+  mesmo_lugar.py        quando duas caixas da pagina sao o mesmo diagrama; o mesmo corte da suite
   modelo_de_marcas.py   o modelo que diz qual marca a casa vazia tem, treinado so com marca sintetica
   net_correction.py     cliente da correcao remota de FEN (opcional, opt-in)
   ocr.py                os motores de OCR de faixa, atras de uma interface so
@@ -1221,6 +1222,7 @@ src/chess_diagram_ocr/
   pdf_to_pgn.py         varredura de PDF e exportacao PGN
   pgn_do_livro.py       o PGN que vem com o livro: leitura tolerante e o indice da arvore por lance e por posicao (S-585)
   placar.py             o placar do treino: por livro e por sessao, em tres baldes (S-541)
+  posicoes_do_livro.py  as posicoes salvas sem a suite ao alcance, guardadas ate a exportacao do livro
   processo_de_trabalho.py  o filho que rasteriza, le o CSV e detecta, porque o PyMuPDF e o Python seguram o GIL
   provenance.py         o registro de procedencia gravado ao lado de cada rotulo
   proveniencia.py       o sidecar .proveniencia.jsonl ao lado do PGN: retangulo, hash, confiancas, reparos e veredito por diagrama (A11)

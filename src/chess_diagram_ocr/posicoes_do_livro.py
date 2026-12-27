@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePath
-from typing import Any
+from typing import TypedDict, cast
 
 import cv2
 import numpy as np
@@ -45,7 +45,20 @@ DIFERENCA_MAXIMA = 1.0
 """Diferença média de cinza, no recorte reduzido, até onde os dois são a mesma imagem. Medido em 22
 páginas de três livros: o mesmo diagrama dá 0,0; o vizinho mais parecido, 4,5; outro volume, 26,9."""
 
-Decisao = dict[str, Any]
+
+class Decisao(TypedDict):
+    """O `DiagramDecision` da suíte, com o livro ao lado."""
+
+    livro: str
+    page_index: int
+    rect: list[float]
+    fen: str
+    side: str
+    decided_at: str
+    reviewer: str
+    source: str
+
+
 Lugar = tuple[float, float, float, float]
 Tarefa = tuple[Path, int, Path, list[DatasetEntry]]
 """O livro, a página (base 0), a pasta das amostras e o que foi salvo dela."""
@@ -68,7 +81,7 @@ def _ler(caminho: Path) -> Leitura[list[Decisao]]:
         itens = dados["posicoes"]
         if not isinstance(itens, list) or not all(isinstance(i, dict) and "livro" in i for i in itens):
             raise ValueError("a lista de posições não se lê")
-        return itens
+        return cast("list[Decisao]", itens)
 
     return ler(caminho, interpretar, list)
 
@@ -109,7 +122,7 @@ def guardadas(livro: object | None = None, *, caminho: Path | None = None) -> li
     return itens if livro is None else [d for d in itens if _nome(d["livro"]) == _nome(livro)]
 
 
-def entregar(livro: str | Path, gravar: Callable[[Path, list[Decisao]], object], *, caminho: Path | None = None) -> int:
+def entregar(livro: str | Path, gravar: Callable[[Path, list[dict[str, object]]], object], *, caminho: Path | None = None) -> int:
     """Passa à suíte as posições guardadas deste livro e as tira daqui. Devolve quantas.
 
     Só saem depois que `gravar` voltou: a que falha fica para a próxima vez.

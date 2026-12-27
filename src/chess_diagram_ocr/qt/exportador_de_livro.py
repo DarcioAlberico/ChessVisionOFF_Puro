@@ -97,9 +97,9 @@ def montar(
         exportador.comecar = _sem_folhas
     comecar_da_suite = exportador.comecar
 
-    def _com_as_posicoes(pdf_path: Any, *args: Any, **kwargs: Any) -> Any:
+    def _com_as_posicoes(pdf_path: Path | None, *args: object, **kwargs: object) -> bool:
         entregar_guardadas(pdf_path)
-        return comecar_da_suite(pdf_path, *args, **kwargs)
+        return bool(comecar_da_suite(pdf_path, *args, **kwargs))
 
     exportador.comecar = _com_as_posicoes
     exportador.estado.connect(dizer)

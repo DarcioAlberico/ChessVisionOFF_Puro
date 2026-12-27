@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from chess_diagram_ocr import posicoes_do_livro
+from chess_diagram_ocr.arquivo_do_dono import GravacaoRecusada
 from chess_diagram_ocr.semantics import compose_fen
 
 logger = logging.getLogger(__name__)
@@ -94,22 +95,23 @@ def gravar_decisao(
         return None
     lado = "b" if str(side) == "b" else "w"
     try:
-        campos: dict[str, Any] = {
-            "page_index": int(page_index),
-            "rect": rect,
-            "fen": compose_fen(str(placement).split(" ")[0], lado != "b"),
-            "side": lado,
-            "decided_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "reviewer": reviewer,
-            "source": ORIGEM,
-        }
+        posicao = posicoes_do_livro.Decisao(
+            livro=Path(pdf).name,
+            page_index=int(page_index),
+            rect=list(rect),
+            fen=compose_fen(str(placement).split(" ")[0], lado != "b"),
+            side=lado,
+            decided_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            reviewer=reviewer,
+            source=ORIGEM,
+        )
         contrato = _contrato()
         if contrato is None:
-            guardada = {"livro": Path(pdf).name, **campos, "rect": list(rect)}
-            caminho = posicoes_do_livro.guardar([guardada])
+            caminho = posicoes_do_livro.guardar([posicao])
         else:
             decisao_cls, record = contrato
-            caminho = record(Path(pdf), decisao_cls(**campos))
+            campos = {nome: valor for nome, valor in posicao.items() if nome != "livro"}
+            caminho = record(Path(pdf), decisao_cls(**{**campos, "rect": rect}))
     except Exception:  # noqa: BLE001 - ver o docstring
         logger.exception("A decisão do diagrama não pôde ser registrada.")
         return None
@@ -117,11 +119,11 @@ def gravar_decisao(
     return Path(caminho) if caminho is not None else None
 
 
-def _gravar_varias() -> Callable[[Path, list[dict[str, Any]]], Any] | None:
+def _gravar_varias() -> Callable[[Path, list[dict[str, object]]], object] | None:
     """O `record_many` da suíte, ou `None`: sem ela, ou com uma de antes dele, as posições esperam."""
     try:
         from caissa.ocr.diagram_decisions import DiagramDecision, record_many
-    except Exception as exc:  # noqa: BLE001 - ver `_contrato`
+    except (ImportError, SyntaxError) as exc:
         logger.info("as posições guardadas continuam esperando a suíte (%s).", exc)
         return None
     return lambda pdf, itens: record_many(pdf, [DiagramDecision.from_dict(item) for item in itens])
@@ -140,7 +142,7 @@ def entregar_guardadas(pdf: str | Path | None) -> int:
             return 0
         gravar = _gravar_varias()
         quantas = 0 if gravar is None else posicoes_do_livro.entregar(pdf, gravar)
-    except Exception:  # noqa: BLE001 - ver o docstring
+    except (GravacaoRecusada, OSError, KeyError, TypeError, ValueError):
         logger.exception("As posições guardadas não puderam ser entregues à suíte.")
         return 0
     if quantas:
