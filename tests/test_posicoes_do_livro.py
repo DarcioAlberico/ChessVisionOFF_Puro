@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import cv2
 import numpy as np
 from ambiente_de_teste import pasta_temporaria
 
@@ -158,6 +159,40 @@ class RecuperarTests(unittest.TestCase):
         a, b = _imagem(1), _imagem(2)
         self.assertEqual(pl.igual_a(a, [a, b, a], 2), 2)
         self.assertIsNone(pl.igual_a(a, [a, b, a], 1))
+
+
+def _tabuleiro(*pecas: tuple[int, int]) -> np.ndarray:
+    """Casas claras e escuras, com um disco preto em cada casa pedida."""
+    y, x = np.mgrid[0:400, 0:400]
+    cinza = np.where((y // 50 + x // 50) % 2, 150, 255).astype(np.uint8)
+    for linha, coluna in pecas:
+        cinza[(y - linha * 50 - 25) ** 2 + (x - coluna * 50 - 25) ** 2 < 300] = 0
+    return np.dstack([cinza] * 3)
+
+
+class RecorteDeOutraEpocaTests(unittest.TestCase):
+    """O detector passou a cortar a moldura noutro lugar: o diagrama é o mesmo, a imagem não."""
+
+    PECAS = ((0, 1), (2, 5), (3, 3), (6, 2), (7, 6))
+
+    def setUp(self) -> None:
+        self.hoje = _tabuleiro(*self.PECAS)
+        self.salvo = np.asarray(cv2.resize(self.hoje[9:397, 9:397], (400, 400)))
+        self.outro = _tabuleiro((1, 6), (4, 0), (5, 5), (7, 1))
+
+    def test_o_corte_deslocado_ainda_e_o_mesmo_diagrama(self) -> None:
+        self.assertEqual(pl.igual_a(self.salvo, [self.outro, self.hoje], 1), 1)
+
+    def test_com_outro_numero_nao_se_aceita(self) -> None:
+        self.assertIsNone(pl.igual_a(self.salvo, [self.outro, self.hoje], 0))
+        self.assertIsNone(pl.igual_a(self.salvo, [self.hoje], 3))
+
+    def test_a_posicao_de_um_lance_depois_ao_lado_impede(self) -> None:
+        um_lance_depois = _tabuleiro(*self.PECAS[:-1], (5, 6))
+        self.assertIsNone(pl.igual_a(self.salvo, [um_lance_depois, self.hoje], 1))
+
+    def test_tabuleiros_quase_vazios_nao_se_parecem_pelo_quadriculado(self) -> None:
+        self.assertIsNone(pl.igual_a(_tabuleiro((2, 2)), [_tabuleiro((6, 5))], 0))
 
 
 if __name__ == "__main__":

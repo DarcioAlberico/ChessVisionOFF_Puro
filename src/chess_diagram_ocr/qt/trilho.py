@@ -72,7 +72,8 @@ com a altura do texto sozinho, e a miniatura, quando chegasse, não caberia nela
 
 MOTIVO_SEM_SUITE = (
     "Precisa da suíte Caïssa (caissa.ui.views.importacao), que não está ao alcance deste "
-    "programa. No Caissa.exe ela vem junto; num checkout, rode com o Python 3.11 da suíte."
+    "programa. No Caissa.exe ela vem junto; num checkout, ela é procurada na pasta "
+    "ao lado (Suite_de_Edicao_de_Xadrez) e precisa do fonttools: uv sync."
 )
 
 

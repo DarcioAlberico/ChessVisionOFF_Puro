@@ -1235,6 +1235,7 @@ src/chess_diagram_ocr/
   semantics.py          lado a jogar e direitos de roque
   side_survey.py        o levantamento do lado a jogar declarado nas legendas do acervo
   splits.py             divisao treino/validacao/teste estavel
+  suite_vizinha.py      poe a suite Caissa do checkout ao lado ao alcance da janela
   tablebase.py          tablebases Syzygy opcionais: resultado exato nos finais (S-538)
   taticas.py            o exercicio montado do acervo: FEN lida + solucao impressa (S-539)
   taticas_arquivo.py    os exercicios de tatica no disco, um arquivo por livro (S-539)

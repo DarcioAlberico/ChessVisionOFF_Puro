@@ -104,6 +104,7 @@ Da FEN em diante o caminho se divide em três, e todos partem do mesmo `Recogniz
 | `training.py` · `model.py` · `checkpoint.py` | Treino, arquitetura e persistência. `Trainer` roda em etapas nomeadas e `BestEpochPolicy` decide sozinha quando gravar (S-47). `ArchConfig` ganhou os canais de coordenada e a cabeça por tabuleiro (S-62); os dois mudam a `arch_version`, e um checkpoint de um não carrega no outro. |
 | `calibration.py` · `evaluation.py` · `experiments.py` | Medição. |
 | `engine.py` | Motor UCI opcional (Stockfish). |
+| `suite_vizinha.py` | Põe a suíte Caïssa do checkout ao lado no caminho da janela (`CVOFF_SUITE_DIR` aponta outra; vazia desliga). |
 | `posicoes_do_livro.py` · `mesmo_lugar.py` | As posições salvas sem a suíte ao alcance, guardadas até a exportação do livro; e quando duas caixas da página são o mesmo diagrama. |
 | `net_correction.py` · `settings.py` | Segunda opinião externa, e a configuração que a autoriza. |
 | `atomic_io.py` | Escrita que não deixa arquivo pela metade. |
