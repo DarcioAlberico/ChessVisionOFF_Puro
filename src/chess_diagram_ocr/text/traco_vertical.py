@@ -49,7 +49,8 @@ import numpy as np
 
 from . import caixa_alta as _caixa_alta
 from .boxes import Caixa
-from .palavras_curtas import conhecida_ou_curta
+from .lexico import conhecida, da_lingua, de_outra_lingua
+from .palavras_curtas import CURTAS, conhecida_ou_curta
 
 LIGADO = True
 """A reversão da S-730. Desligada, o módulo devolve a entrada intacta."""
@@ -359,11 +360,15 @@ def _e_casa(trecho: Sequence[str], k: int) -> bool:
 
 
 def _casa_e_palavra(trecho: Sequence[str], k: int, lexico: frozenset[str]) -> bool:
-    """`Rd1and`: um lance, o espaço que faltou e uma palavra? `Ka1ender` não é, porque `Kalender` existe."""
+    """`Rd1and`: um lance, o espaço que faltou e uma palavra curta? `Tab1as` não é, porque `Tablas` existe em espanhol.
+
+    Só as curtas de três letras: com o dicionário inteiro depois do `1`, `Belehrung` seria `Be1` e `Ehrung`.
+    """
     antes, depois = ("".join(p).replace("1", "l") for p in (trecho[:k], trecho[k + 1 :]))
-    if not _LANCE_COM_PECA.fullmatch(antes) or not conhecida_ou_curta(depois, lexico):
+    if not _LANCE_COM_PECA.fullmatch(antes) or len(depois) < 3 or depois not in CURTAS:
         return False
-    return not any(conhecida_ou_curta(f"{antes}{c}{depois}", lexico) for c in "li")
+    inteiras = [f"{antes}{c}{depois}" for c in "li"]
+    return not any(conhecida(p, lexico) or conhecida(p, da_lingua("deu")) or de_outra_lingua(p) for p in inteiras)
 
 
 def _um_e_letra(trecho: Sequence[str], palavra: Sequence[str], k: int, lexico: frozenset[str]) -> bool:

@@ -146,7 +146,7 @@ class ElesColadosTests(unittest.TestCase):
 class UmEmPalavraTests(unittest.TestCase):
     """O `1` dentro de palavra de prosa é `l`, também na palavra que o dicionário não conhece."""
 
-    LEXICO = frozenset({"play", "well", "diagram", "with", "puli", "kalender", "ender", "also", "tung"})
+    LEXICO = frozenset({"play", "well", "diagram", "with", "puli", "kalender", "ender", "also", "tung", "ehrung"})
 
     def _ler(self, palavra: list[str], altura_do_um: int = 27) -> str:
         chars, caixas = _linha([(c, 8, altura_do_um if c == "1" else 20) for c in palavra])
@@ -169,7 +169,7 @@ class UmEmPalavraTests(unittest.TestCase):
                 self.assertEqual(self._ler(list(lido)), lido)
 
     def test_o_lance_colado_a_palavra(self) -> None:
-        for lido, certo in (("Rd1and", "Rd1and"), ("Rfe1with", "Rfe1with"), ("bxa1and", "bxa1and"), ("Ka1ender", "Kalender"), ("a1so", "also"), ("Ha1tung", "Haltung"), ("Feh1em", "Fehlem")):
+        for lido, certo in (("Rd1and", "Rd1and"), ("Rfe1the", "Rfe1the"), ("bxa1and", "bxa1and"), ("Tab1as", "Tablas"), ("Be1ehrung", "Belehrung"), ("Ka1ender", "Kalender"), ("a1so", "also"), ("Ha1tung", "Haltung"), ("Feh1em", "Fehlem")):
             with self.subTest(lido):
                 self.assertEqual(self._ler(list(lido)), certo)
 
