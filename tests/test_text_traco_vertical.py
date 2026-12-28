@@ -146,7 +146,7 @@ class ElesColadosTests(unittest.TestCase):
 class UmEmPalavraTests(unittest.TestCase):
     """O `1` dentro de palavra de prosa é `l`, também na palavra que o dicionário não conhece."""
 
-    LEXICO = frozenset({"play", "well", "diagram", "with", "puli"})
+    LEXICO = frozenset({"play", "well", "diagram", "with", "puli", "kalender", "ender", "also", "tung"})
 
     def _ler(self, palavra: list[str], altura_do_um: int = 27) -> str:
         chars, caixas = _linha([(c, 8, altura_do_um if c == "1" else 20) for c in palavra])
@@ -167,6 +167,11 @@ class UmEmPalavraTests(unittest.TestCase):
         for lido in ("Rad1", "Rxf1", "bxa1", "Rfd1ch", "bxa1D", "1st", "1er", "1ste", "diagram1", "a1xa7", "♖axd1", "QKt1", "a1xb1", "f1le1", "b1lc1", "ab11"):
             with self.subTest(lido):
                 self.assertEqual(self._ler(list(lido)), lido)
+
+    def test_o_lance_colado_a_palavra(self) -> None:
+        for lido, certo in (("Rd1and", "Rd1and"), ("Rfe1with", "Rfe1with"), ("bxa1and", "bxa1and"), ("Ka1ender", "Kalender"), ("a1so", "also"), ("Ha1tung", "Haltung"), ("Feh1em", "Fehlem")):
+            with self.subTest(lido):
+                self.assertEqual(self._ler(list(lido)), certo)
 
     def test_a_marca_baixa_nao_e_haste(self) -> None:
         """A serifa solta do `s` é lida `1` e não tem altura de `l`."""

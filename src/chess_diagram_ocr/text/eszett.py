@@ -7,17 +7,18 @@ treino não o conserta enquanto a classe não existir; a posição na palavra e 
 
 Duas portas. **`B` depois de vogal minúscula**, no meio ou no fim da palavra: nenhuma língua do acervo escreve isso, e a
 troca vale mesmo se a palavra não está na lista (`gröBere`), salvo quando os dois lados são palavra: é o espaço que
-faltou de `theBlack`. **O dígito e o `f3`** só trocam se a palavra passa a existir, onde não cabe um lance: `Wei0` e
-`wei3en`, e não `Sc3` (`Scß`), `Ta8` nem `da3`, que pode ser `daß` e pode ser o peão. Letra comum não entra: com ela,
+faltou de `theBlack`, de `theBe3` e de `diagramaB`. **O dígito e o `f3`** só trocam se a palavra passa a existir, onde
+não cabe um lance: `Wei0` e `wei3en`, e não `Sc3` (`Scß`), `Ta8` nem `da3`, que pode ser `daß` e pode ser o peão. Letra comum não entra: com ela,
 `gab` virava `gaß`.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from .boxes import Caixa
-from .lexico import conhecida
+from .lexico import conhecida, de_outra_lingua
 from .palavras_curtas import conhecida_ou_curta
 
 LIGADO = True
@@ -34,13 +35,20 @@ OUTRAS = frozenset({"f3", "0", "3", "6", "8"})
 
 _VOGAIS = frozenset("aeiouäöüáàâãéêíóôõú")
 _COLUNAS = frozenset("abcdefgh")
+_CASA_DO_BISPO = re.compile(r"[a-h]?[1-8]?[x:]?[a-h][1-8]")
 
 
 def _e_do_b(antes: str, depois: str, lexico: frozenset[str]) -> bool:
     """`B` depois de vogal minúscula, sem ser a maiúscula de uma palavra colada à de antes?"""
     if antes[-1:] not in _VOGAIS or depois[:1].isdigit() or depois[:1].isupper():
         return False
-    return not (_existe(antes, lexico) and conhecida("B" + depois, lexico))
+    if _existe(antes, lexico) and conhecida("B" + depois, lexico):
+        return False
+    if depois[:1].isalpha() and not _CASA_DO_BISPO.match(depois):
+        return True
+    # `theBe3`, `diagramaB`: o bispo ou a letra solta, colados à palavra de antes. O léxico não serve aqui, porque os
+    # nomes dele perderam o `ß` (`vorsto`): vale a palavra de outra língua que com `ß` não seja nenhuma (`daBe4`).
+    return conhecida(f"{antes}ß", lexico) or not (len(antes) > 1 and de_outra_lingua(antes))
 
 
 def _cabe_um_lance(antes: str, char: str) -> bool:

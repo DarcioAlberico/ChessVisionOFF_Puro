@@ -47,6 +47,8 @@ class SOitoTests(unittest.TestCase):
             self.assertEqual(_ler(texto), texto)
         self.assertEqual(_ler("Te8", s=0.2), "Te8", "a coluna antes, e `Tes` não é palavra")
         self.assertEqual(_ler("Tae8", s=0.2), "Tae8")
+        for lance in ("Tf4xe8", "Lb5xe8", "Sd7-f8", "Thdxe8", "Tae1-e8", "19.Tf4xe8"):
+            self.assertEqual(_ler(lance, s=0.2), lance)
         self.assertEqual(_ler("8c3", s=0.2), "8c3", "baixo, antes de uma casa")
 
     def test_o_s_maiusculo_abre_a_palavra(self) -> None:

@@ -11,7 +11,7 @@ from glifo_sintetico import _linha
 from chess_diagram_ocr.text import t_reto
 from chess_diagram_ocr.text.boxes import Caixa
 
-LEXICO = frozenset({"hat", "mit", "data", "auf", "tief", "schach"})
+LEXICO = frozenset({"hat", "mit", "data", "auf", "tief", "schach", "life", "lite"})
 XH = 20.0
 
 
@@ -61,6 +61,8 @@ class TRetoTests(unittest.TestCase):
 
     def test_a_palavra_que_o_f_ja_fazia(self) -> None:
         self.assertEqual(_ler("auf", "..t"), "auf")
+        self.assertEqual(_ler("life", "..q."), "life", "`lite` também existe")
+        self.assertEqual(_ler("life", "..t."), "lite", "a imagem não deixa dúvida")
 
     def test_o_lance_fica(self) -> None:
         self.assertEqual(_ler("Tf3", ".t."), "Tf3")

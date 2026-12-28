@@ -62,7 +62,7 @@ FORA_DO_TABULEIRO = ("i", "u")
 
 _CASA = re.compile(r"[a-h][1-8]")
 # A peça em qualquer caixa: o `S` do cavalo sai `s` (`sf6`), que o dicionário faria `ses`.
-_LANCE = re.compile(r"\W*(\d+\.*)?[A-Za-z♔♕♖♗♘♙]?[a-h]?[1-8]?[-—–x×X:]?[a-h][1-8](\W.*)?")
+FORMA_DE_LANCE = re.compile(r"\W*(\d+\.*)?[A-Za-z♔♕♖♗♘♙]?[a-h]?[1-8]?[-—–x×X:]?[a-h][1-8](\W.*)?")
 _PALAVRA_COM_FORMA_DE_LANCE = re.compile(r"\W*[a-hiu](f8|h3)\W*")
 
 
@@ -91,7 +91,7 @@ def corrigir(
             antes, depois = ("".join(c for c, _ in p) for p in (saida[inicio:k], saida[k + 1 : fim]))
             inteira = f"{antes}{char}{depois}"
             curta = _PALAVRA_COM_FORMA_DE_LANCE.fullmatch(inteira) is not None
-            if (curta and certeza >= HESITACAO) or (not curta and _LANCE.fullmatch(inteira)):
+            if (curta and certeza >= HESITACAO) or (not curta and FORMA_DE_LANCE.fullmatch(inteira)):
                 continue
             if sum(c.isalpha() for c in antes + depois) == 0:
                 continue
@@ -168,4 +168,4 @@ def _escolher(
     return pares[0] if pares[0][0] >= (CERTEZA_EM_PALAVRA if em_palavra else CERTEZA) else None
 
 
-__all__ = ["ALTURA", "CERTEZA", "CERTEZA_EM_PALAVRA", "HESITACAO", "LARGURA", "LIGADO", "MIOLO", "PARES", "corrigir"]
+__all__ = ["ALTURA", "CERTEZA", "CERTEZA_EM_PALAVRA", "FORMA_DE_LANCE", "HESITACAO", "LARGURA", "LIGADO", "MIOLO", "PARES", "corrigir"]

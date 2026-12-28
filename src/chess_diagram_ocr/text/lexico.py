@@ -202,10 +202,31 @@ def conhecida(palavra: str, lexico: frozenset[str]) -> bool:
     """A palavra está no léxico, ignorando caixa? Pontuação nas pontas não é considerada.
 
     A lista em alemão perdeu os tremas (`wahrend`, `konnen`), então `während` vale pela forma que está nela. Só o
-    trema: `facanha` não abona `façanha`, nem `não` abona `nao`.
+    trema: `facanha` não abona `façanha`, nem `não` abona `nao`. E não a palavra de outra língua: `pläyer` é erro.
     """
     chave = chave_do_lexico(palavra.strip(PONTUACAO_DE_BORDA))
-    return chave in lexico or chave.translate(_SEM_TREMA) in lexico
+    if chave in lexico:
+        return True
+    sem = chave.translate(_SEM_TREMA)
+    return sem != chave and sem in lexico and (chave in da_lingua("deu") or not de_outra_lingua(sem))
+
+
+def de_outra_lingua(palavra: str) -> bool:
+    """A palavra está na lista do inglês, do francês, do português ou do espanhol?"""
+    from .palavras_curtas import da_lingua as curtas_da_lingua
+
+    chave = chave_do_lexico(palavra)
+    if len(chave) >= MIN_TAMANHO:
+        return chave in _outras_linguas()
+    return any(chave in curtas_da_lingua(lingua) for lingua in _OUTRAS)
+
+
+_OUTRAS = ("eng", "fra", "por", "spa")
+
+
+@lru_cache(maxsize=1)
+def _outras_linguas() -> frozenset[str]:
+    return frozenset().union(*(da_lingua(lingua) for lingua in _OUTRAS))
 
 
 def e_palavra(texto: str) -> bool:

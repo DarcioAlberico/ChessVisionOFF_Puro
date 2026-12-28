@@ -56,6 +56,8 @@ LETRAS_DO_LANCE = 3
 """Letras de um lance até a coluna de chegada, no máximo: `Tae8`. Com mais, o `8` final é da palavra (`Kere8`)."""
 
 _CASA = re.compile(r"[-x:]?[a-h][1-8](?![a-z])")
+_ATE_A_CHEGADA = re.compile(r"[a-h][1-8]?[-—–x×X:][a-h]$")
+"""O fim de `Tf8xe`, `Lb5-e` e `Thdxe`, que passam de `LETRAS_DO_LANCE`."""
 
 
 def corrigir(
@@ -120,7 +122,8 @@ def _e_letra(antes: str, letra: str, depois: str, hesitacao: float, lexico: froz
         return False
     if _existe(antes, letra, depois, lexico):
         return True
-    if antes[-1:] in tuple("abcdefgh") and sum(c.isalpha() for c in antes) <= LETRAS_DO_LANCE and not depois[:1].isalpha():
+    curto = antes[-1:] in tuple("abcdefgh") and sum(c.isalpha() for c in antes) <= LETRAS_DO_LANCE
+    if (curto or _ATE_A_CHEGADA.search(antes)) and not depois[:1].isalpha():
         return False
     minusculas = sum(c.islower() for c in antes + depois)
     if minusculas < 3 or any(c.isdigit() for c in em_volta):

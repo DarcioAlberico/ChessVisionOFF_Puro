@@ -122,6 +122,9 @@ class TremaTests(unittest.TestCase):
 class LexicoSemTremaTests(unittest.TestCase):
     def test_a_lista_perdeu_os_tremas(self) -> None:
         self.assertTrue(conhecida("Während,", LEXICO))
+        self.assertTrue(conhecida("spöttelnd", frozenset({"spottelnd"})), "a lista alemã não a tem, e outra língua também não")
+        for errada in ("pläyer", "mövement", "cömo"):
+            self.assertFalse(conhecida(errada, frozenset({"player", "movement", "como"})), errada)
         self.assertFalse(conhecida("wãhrend", LEXICO), "só o trema")
         self.assertFalse(conhecida("nao", LEXICO))
 

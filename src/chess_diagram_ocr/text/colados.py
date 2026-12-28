@@ -32,7 +32,6 @@ borda é o fim do próprio glifo, e cortar ali produz um pedaço vazio.
 from __future__ import annotations
 
 import logging
-import re
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from typing import Literal, Protocol
@@ -337,8 +336,6 @@ ALTURA_DOS_OUTROS = 0.9
 
 PALAVRA_LONGA = 5
 """Letras da palavra conhecida que basta por si, quando os outros algarismos da linha desmentem a altura."""
-
-_LANCE = re.compile(r"[A-Za-z]?[a-h]?x?[a-h][1-8]")
 
 HIFEN = (1.3, 1.65)
 """Largura, em alturas-de-x, do algarismo com o hífen encostado: ele só tem de 0,85 a 1,0."""
@@ -774,6 +771,7 @@ def algarismo_largo(
     if not largos:
         return saida
 
+    from .casa_baixa import FORMA_DE_LANCE
     from .dicionario import palavras
     from .figurina_em_palavra import leituras_da_caixa
     from .palavras_curtas import conhecida_ou_curta
@@ -786,7 +784,7 @@ def algarismo_largo(
             antes, depois = ("".join(c for c, _ in p) for p in (saida[inicio:k], saida[k + 1 : fim]))
             baixa = caixas[k].altura <= ALTURA_DE_ALGARISMO * xh
             certeza_da_altura = caixas[k].altura <= limite
-            lance = _LANCE.fullmatch(antes + char) is not None and not depois[:1].isalpha()
+            lance = FORMA_DE_LANCE.fullmatch(antes + char) is not None and not depois[:1].isalpha()
             if not baixa and _hifen_encostado(antes, char, depois, caixas[k], binaria, xh):
                 saida[k] = (f"{char}-", saida[k][1])
                 continue

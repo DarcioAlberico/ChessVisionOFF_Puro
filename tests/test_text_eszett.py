@@ -32,6 +32,10 @@ class EszettTests(unittest.TestCase):
 
     def test_o_b_que_e_maiuscula(self) -> None:
         self.assertEqual(_ler(list("theBlack")), "theBlack", "faltou o espaço")
+        for lido in ("theBe3", "theBxc3", "moveBe7", "deBb7+", "diagramaB", "diagramaB."):
+            self.assertEqual(_ler(list(lido)), lido)
+        for lido, certo in (("daBe4", "daße4"), ("VorstoB-", "Vorstoß-"), ("VustoBe4", "Vustoße4")):
+            self.assertEqual(_ler(list(lido), lexico=LEXICO | {"vorsto"}), certo)
         self.assertEqual(_ler(list("McBride")), "McBride")
         self.assertEqual(_ler(list("LIBRO")), "LIBRO")
         self.assertEqual(_ler(list("Bauer")), "Bauer")

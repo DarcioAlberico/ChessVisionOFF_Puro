@@ -109,16 +109,17 @@ def corrigir(
 
 
 def _pode(chars: Sequence[str], k: int, lexico: frozenset[str], *, certo: bool) -> bool:
-    """A letra `k` cabe como `t`: tem uma minúscula ao lado, e não é um lance nem palavra que o `f` já fazia."""
+    """A letra `k` cabe como `t`: tem uma minúscula ao lado, e não é um lance. A palavra que o `f` já fazia só muda com a medida certa."""
     antes, depois = "".join(chars[:k]), "".join(chars[k + 1 :])
     if depois[:1].isdigit() or not (antes[-1:].islower() or depois[:1].islower()):
         return False
+    ja_existe = chars[k] == "f" and _existe(f"{antes}f{depois}", lexico)
     if _existe(f"{antes}t{depois}", lexico):
-        return True
+        return certo or not ja_existe  # `if` e `it`, `life` e `lite`: as duas existem, e quem decide é a imagem
     if not certo:
         return False
     if chars[k] == "f":
-        return not _existe(f"{antes}f{depois}", lexico)
+        return not ja_existe
     return antes[-1:].islower() and depois[:1].islower()
 
 

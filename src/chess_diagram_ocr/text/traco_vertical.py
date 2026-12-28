@@ -117,6 +117,10 @@ _CASA = re.compile(r"[A-Z]?[a-h]?[xX]?[a-h]")
 _DEPOIS_DA_CASA = re.compile(r"[A-Z]?|ch|sch|dis|mate?|ep")
 """O que pode vir depois da casa sem que ela deixe de ser casa: `Rd1ch`, `bxa1D`."""
 
+_LANCE_COM_PECA = re.compile(r"[KQRBNDTLS][a-h]?[xX]?[a-h]|[a-h][xX][a-h]")
+"""O que vem antes do `1` no lance colado à palavra seguinte. A coluna sozinha não conta (`a1so` é
+`also`), nem a maiúscula que não é peça (`Ha1tung`, `Feh1em`)."""
+
 _DUAS_CASAS = re.compile(r"[A-Z]?[a-h]1[lIxX1]?[a-h]1[A-Z]?")
 """A notação longa, com o hífen lido como traço: `a1xb1`, e `f1le1` por `f1-e1` (o *Capablanca*)."""
 
@@ -320,7 +324,7 @@ def um_em_palavra(
         for de, ate in _trechos_de_letra([c for c, _ in lidos[inicio:fim]]):
             trecho = [c for c, _ in lidos[inicio + de : inicio + ate]]
             uns = [k for k, c in enumerate(trecho) if c == "1"]
-            if not uns or any(_e_casa(trecho, k) for k in uns) or _DUAS_CASAS.fullmatch("".join(trecho)):
+            if not uns or any(_e_casa(trecho, k) or _casa_e_palavra(trecho, k, lexico) for k in uns) or _DUAS_CASAS.fullmatch("".join(trecho)):
                 continue
             if len("".join(trecho).replace("1", "")) < 3 and not conhecida_ou_curta("".join(trecho).replace("1", "l"), lexico):
                 continue  # `we11` é `well`; duas letras soltas com um número, não se sabe
@@ -352,6 +356,14 @@ def _trechos_de_letra(palavra: Sequence[str]) -> list[tuple[int, int]]:
 
 def _e_casa(trecho: Sequence[str], k: int) -> bool:
     return bool(_CASA.fullmatch("".join(trecho[:k])) and _DEPOIS_DA_CASA.fullmatch("".join(trecho[k + 1 :])))
+
+
+def _casa_e_palavra(trecho: Sequence[str], k: int, lexico: frozenset[str]) -> bool:
+    """`Rd1and`: um lance, o espaço que faltou e uma palavra? `Ka1ender` não é, porque `Kalender` existe."""
+    antes, depois = ("".join(p).replace("1", "l") for p in (trecho[:k], trecho[k + 1 :]))
+    if not _LANCE_COM_PECA.fullmatch(antes) or not conhecida_ou_curta(depois, lexico):
+        return False
+    return not any(conhecida_ou_curta(f"{antes}{c}{depois}", lexico) for c in "li")
 
 
 def _um_e_letra(trecho: Sequence[str], palavra: Sequence[str], k: int, lexico: frozenset[str]) -> bool:

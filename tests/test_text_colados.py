@@ -600,6 +600,11 @@ class AlgarismoLargoTests(_ComParDeBlocos, unittest.TestCase):
         self.assertEqual(self._lido(["T", "e", "f2"], 2, "tz"), "Tef2")
         self.assertEqual(self._lido(["e", "2"], 1, "es", largura=18, altura=20), "e2", "o algarismo baixo, de estilo antigo")
 
+    def test_o_lance_com_numero_figurina_ou_partida(self) -> None:
+        for antes in ("S", "19.S", "Sg1-", "19.♘", "19.Ta"):
+            with self.subTest(antes):
+                self.assertEqual(self._lido([*antes, "e2"], len(antes), "ez", altura=17), f"{antes}e2")
+
     def test_a_linha_so_de_lances(self) -> None:
         """`2. Sf3 Sc6`, no *Gunderam*: a altura-de-x sai grande demais, e o `c6` parece baixo."""
         self.assertEqual(self._lido(["S", "c6"], 1, "ds", altura=21), "Sc6", "`sds` não é palavra")
