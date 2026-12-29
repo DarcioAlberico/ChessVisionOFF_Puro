@@ -46,10 +46,17 @@ pior que campo vazio, porque campo vazio ninguém confunde com dado conferido.
 **Não bateu, não responde -- e não apaga (S-806).** Até a S-806 a guarda descartava o cache
 inteiro na abertura, e "o conjunto parece diferente" chegava lá por caminhos que ninguém
 escolheu: um `--census --database X`, que diz não abrir a base; um `--all` com um disco fora do
-ar; um `stat` que falhou. Em 2026-10-18 foram ~9.810 linhas, ~56 minutos de varredura. Agora cada
-linha guarda a impressão do conjunto que a respondeu (coluna `impressao`), e só é lida sob essa
-impressão: a de outra base é ignorada, e volta a valer quando aquela base voltar. Apagar é um
-gesto, `cvoff-games --limpar-cache`, e é o único `DELETE` do módulo.
+ar; um `stat` que falhou. Agora cada linha guarda a impressão do conjunto que a respondeu (coluna
+`impressao`), e só é lida sob essa impressão: a de outra base é ignorada, e volta a valer quando
+aquela base voltar. Apagar é um gesto, `cvoff-games --limpar-cache`, e é o único `DELETE` do módulo.
+
+**A impressão diz qual base respondeu, e não com que leitor.** A mesma base responde outra coisa
+quando o leitor muda: até 2026-08-19 uma partida com variantes entre parênteses não casava com posição
+nenhuma, e o "a base não conhece" que ficou gravado nunca mais era perguntado. Quatro meses depois do
+conserto, os caches do dono ainda tinham 136 respostas assim em 3.271 (2026-12-24). Por isso cada linha
+guarda também a versão do leitor (coluna `leitor`, `games_db.VERSAO_DO_LEITOR`). A de outra versão não
+responde, volta ao alvo, e a resposta nova entra no lugar dela -- ao contrário da de outra base, ela não
+tem quando voltar a valer.
 """
 
 from __future__ import annotations
@@ -66,6 +73,7 @@ from .arquivo_do_dono import ler_texto
 from .config import DATA_DIR
 from .games_db import (
     MAX_HITS_PER_POSITION,
+    VERSAO_DO_LEITOR,
     PositionHit,
     PositionIndex,
     as_databases,
@@ -91,17 +99,24 @@ __all__ = [
 DEFAULT_STORE_PATH = DATA_DIR / "games_positions.sqlite"
 """Onde o cache mora. Em `data/`, com o resto do que é derivado e reconstruível."""
 
-STORE_VERSION = 2
-"""A 2 (S-806) pôs a impressão em cada linha. A 1 tinha a marca da base só em `meta`, e é
-migrada na primeira abertura para gravar sem perder linha -- ver `_migra_da_versao_um`."""
+STORE_VERSION = 3
+"""A 3 pôs em cada linha a versão do leitor; a 2 (S-806), a impressão da base; a 1 tinha a marca da
+base só em `meta`. As anteriores são migradas na primeira abertura para gravar, sem perder linha --
+ver `_migra_do_esquema_anterior`."""
+
+LEITOR_DESCONHECIDO = 0
+"""O leitor das linhas gravadas antes de a versão ser anotada. Não é o de versão nenhuma, então elas
+não respondem.
+
+É também o padrão da coluna, e não só da migração: um `.exe` antigo ou outro ramo que abra o arquivo
+grava com as quatro colunas que conhece, e a linha dele não pode passar por resposta do leitor de hoje."""
 
 DEFAULT_CACHE_PATH = DATA_DIR / "games_positions.json"
 """O artefato anterior, **lido uma vez e aposentado** -- ver `_migra_json`.
 
-Ele não é um formato aceito: é um arquivo que existe no disco de quem já usou o programa, e
-descartá-lo custaria a cada um dos dois usuários conhecidos uma varredura de ~56 minutos por
-nada. A migração o lê, grava as linhas no SQLite e renomeia o arquivo -- depois disso não há
-dois caminhos de leitura vivos, que é a regra que o `INDEX_VERSION` da S-140 (item 1) fixou."""
+Ele não é um formato aceito: é um arquivo que existe no disco de quem já usou o programa. A
+migração o lê, grava as linhas no SQLite e renomeia o arquivo -- depois disso não há dois caminhos
+de leitura vivos, que é a regra que o `INDEX_VERSION` da S-140 (item 1) fixou."""
 
 BUSY_TIMEOUT = 30.0
 """Segundos que uma gravação espera o SQLite liberar o arquivo.
@@ -318,9 +333,10 @@ class PositionStore:
     varredura, e não a substituição de um arquivo -- duas passadas simultâneas somam as linhas
     em vez de uma apagar a outra (ver o cabeçalho do módulo, S-113/S-140).
 
-    **Toda pergunta é feita sob a impressão desta abertura (S-806).** As linhas de outro conjunto
-    de bases estão no mesmo arquivo e não respondem aqui; com a impressão desconhecida (uma base
-    cujo tamanho não leu), nenhuma responde e nada é gravado.
+    **Toda pergunta é feita sob a impressão desta abertura (S-806) e o leitor de agora.** As linhas
+    de outro conjunto de bases, e as que outra versão do leitor respondeu, estão no mesmo arquivo e
+    não respondem aqui; com a impressão desconhecida (uma base cujo tamanho não leu), nenhuma
+    responde e nada é gravado.
     """
 
     def __init__(self, path: Path, conexao: sqlite3.Connection, fingerprint: dict[str, Any]) -> None:
@@ -329,7 +345,7 @@ class PositionStore:
         self._conexao = conexao
         self._chave = _chave(fingerprint)
         # `None` nao casa com linha nenhuma: `impressao = NULL` e falso no SQL, e e o que se quer.
-        self._sob = (self._chave,)
+        self._sob = (self._chave, VERSAO_DO_LEITOR)
 
     @classmethod
     def in_memory(cls, fingerprint: dict[str, Any] | None = None) -> PositionStore:
@@ -351,7 +367,17 @@ class PositionStore:
     # ------------------------------------------------------------------ leitura
 
     def __len__(self) -> int:
-        (quantas,) = self._conexao.execute("SELECT count(*) FROM positions WHERE impressao = ?", self._sob).fetchone()
+        (quantas,) = self._conexao.execute(
+            "SELECT count(*) FROM positions WHERE impressao = ? AND leitor = ?", self._sob
+        ).fetchone()
+        return int(quantas)
+
+    @property
+    def de_outro_leitor(self) -> int:
+        """Quantas são desta base e de outra versão do leitor: não respondem, e voltam ao alvo."""
+        (quantas,) = self._conexao.execute(
+            "SELECT count(*) FROM positions WHERE impressao = ? AND leitor <> ?", self._sob
+        ).fetchone()
         return int(quantas)
 
     @property
@@ -364,7 +390,7 @@ class PositionStore:
     def answered(self) -> int:
         """Quantas das perguntadas a base conhece. O resto é `count == 0`."""
         (quantas,) = self._conexao.execute(
-            "SELECT count(*) FROM positions WHERE impressao = ? AND count > 0", self._sob
+            "SELECT count(*) FROM positions WHERE impressao = ? AND leitor = ? AND count > 0", self._sob
         ).fetchone()
         return int(quantas)
 
@@ -374,7 +400,8 @@ class PositionStore:
         for pedaco in _pedacos(sorted(set(targets))):
             marcas = ",".join("?" * len(pedaco))
             (quantas,) = self._conexao.execute(
-                f"SELECT count(*) FROM positions WHERE impressao = ? AND count > 0 AND placement IN ({marcas})",  # noqa: S608
+                "SELECT count(*) FROM positions "  # noqa: S608
+                f"WHERE impressao = ? AND leitor = ? AND count > 0 AND placement IN ({marcas})",
                 (*self._sob, *pedaco),
             ).fetchone()
             total += int(quantas)
@@ -394,7 +421,7 @@ class PositionStore:
             conhecidas.update(
                 str(linha[0])
                 for linha in self._conexao.execute(
-                    f"SELECT placement FROM positions WHERE impressao = ? AND placement IN ({marcas})",  # noqa: S608
+                    f"SELECT placement FROM positions WHERE impressao = ? AND leitor = ? AND placement IN ({marcas})",  # noqa: S608
                     (*self._sob, *pedaco),
                 )
             )
@@ -407,7 +434,8 @@ class PositionStore:
         `WITHOUT ROWID` põe a resposta na mesma folha da chave (S-140, item 1, aqui de novo).
         """
         linha = self._conexao.execute(
-            "SELECT count, games FROM positions WHERE impressao = ? AND placement = ?", (*self._sob, placement)
+            "SELECT count, games FROM positions WHERE impressao = ? AND leitor = ? AND placement = ?",
+            (*self._sob, placement),
         ).fetchone()
         return _VAZIA if linha is None else _da_linha(linha)
 
@@ -421,7 +449,7 @@ class PositionStore:
         indice = PositionIndex()
         if targets is None:
             for colocacao, contagem, jogos in self._conexao.execute(
-                "SELECT placement, count, games FROM positions WHERE impressao = ? AND count > 0", self._sob
+                "SELECT placement, count, games FROM positions WHERE impressao = ? AND leitor = ? AND count > 0", self._sob
             ):
                 _acrescenta(indice, str(colocacao), (contagem, jogos))
             return indice
@@ -430,7 +458,7 @@ class PositionStore:
             marcas = ",".join("?" * len(pedaco))
             for colocacao, contagem, jogos in self._conexao.execute(
                 "SELECT placement, count, games FROM positions "  # noqa: S608
-                f"WHERE impressao = ? AND count > 0 AND placement IN ({marcas})",
+                f"WHERE impressao = ? AND leitor = ? AND count > 0 AND placement IN ({marcas})",
                 (*self._sob, *pedaco),
             ):
                 _acrescenta(indice, str(colocacao), (contagem, jogos))
@@ -445,10 +473,10 @@ class PositionStore:
         resposta precisam ficar registradas como perguntadas, senão voltam ao alvo de toda
         varredura futura -- e elas são a maioria (1.922 de 3.563 no acervo medido).
 
-        **`INSERT OR REPLACE`, e não `OR IGNORE`.** Duas varreduras da mesma base sobre a mesma
-        posição dão a mesma resposta -- é o que o fingerprint garante --, então reescrever é
-        inócuo; e o dia em que não for, a resposta que vale é a desta passada, que acabou de
-        ler a base. Era essa a regra do `_funde`, e ela não mudou de lado.
+        **`INSERT OR REPLACE`, e não `OR IGNORE`.** Duas varreduras da mesma base, com o mesmo
+        leitor, sobre a mesma posição dão a mesma resposta, então reescrever é inócuo; e quando o
+        leitor mudou, a que vale é a desta passada, que acabou de ler a base. Era essa a regra do
+        `_funde`, e ela não mudou de lado.
 
         **Uma passada descartada não grava nada, e a guarda é aqui** (S-171). `index.complete`
         falso significa "esta passada não viu a base inteira" -- cancelada, ou com um processo
@@ -478,6 +506,7 @@ class PositionStore:
                 self._chave,
                 colocacao,
                 int(index.counts.get(colocacao, len(index.hits.get(colocacao, [])))),
+                VERSAO_DO_LEITOR,
                 json.dumps(
                     [jogo.to_dict() for jogo in index.hits.get(colocacao, [])[:MAX_HITS_PER_POSITION]],
                     ensure_ascii=False,
@@ -492,7 +521,9 @@ class PositionStore:
         return len(linhas)
 
     def limpar(self) -> int:
-        """Apaga as linhas de **outra** impressão e devolve quantas. O único `DELETE` do módulo.
+        """Apaga o que **não responde** por estas bases e devolve quantas. O único `DELETE` do módulo.
+
+        São as linhas de outra impressão e as de outra versão do leitor.
 
         É o gesto explícito que o `open_store` deixou de fazer sozinho (S-806): `cvoff-games
         --limpar-cache`. Com a impressão desconhecida recusa, porque "tudo que não é desta base"
@@ -502,7 +533,7 @@ class PositionStore:
             logger.warning("Limpeza recusada: uma das bases não pôde ser medida (%s).", _descreve(self.fingerprint))
             return 0
         with self._conexao:
-            cursor = self._conexao.execute("DELETE FROM positions WHERE impressao <> ?", self._sob)
+            cursor = self._conexao.execute("DELETE FROM positions WHERE impressao <> ? OR leitor <> ?", self._sob)
         return int(cursor.rowcount)
 
     def close(self) -> None:
@@ -560,7 +591,8 @@ def open_store(
 
     Trocada a base, as linhas guardadas deixam de responder, e não são apagadas: as contagens
     de outra base não são um cache parcial, são resposta errada -- mas são a resposta certa para
-    aquela base, quando ela voltar (ver o cabeçalho do módulo).
+    aquela base, quando ela voltar. As de outra versão do leitor também não respondem, e a próxima
+    varredura que passar por elas as substitui (ver o cabeçalho do módulo).
     """
     caminho = Path(path)
     atual = database_fingerprint(database) if database is not None else {}
@@ -590,6 +622,11 @@ def open_store(
 
     loja = PositionStore(caminho, conexao, atual)
     logger.info("Cache de posições: %d perguntadas, %d com resposta.", len(loja), loja.answered)
+    if loja.de_outro_leitor:
+        logger.info(
+            "%d posições deste conjunto são de uma versão anterior da leitura, e serão perguntadas de novo.",
+            loja.de_outro_leitor,
+        )
     return loja
 
 
@@ -602,8 +639,8 @@ def _abre_para_ler(caminho: Path, atual: dict[str, Any], de_outra_thread: bool) 
         conexao = sqlite3.connect(
             uri_somente_leitura(caminho), uri=True, timeout=BUSY_TIMEOUT, check_same_thread=not de_outra_thread
         )
-        if _versao_do_esquema(conexao) == 1:
-            _le_a_versao_um(conexao)
+        if 0 < _versao_do_esquema(conexao) < STORE_VERSION:
+            _le_o_esquema_anterior(conexao)
         conexao.execute("SELECT count(*) FROM positions").fetchone()
     except sqlite3.Error as exc:
         logger.warning("Cache de posições ilegível em %s (%s); respondendo vazio.", caminho, exc)
@@ -615,7 +652,8 @@ def _abre_para_ler(caminho: Path, atual: dict[str, Any], de_outra_thread: bool) 
 
 _CRIA_POSICOES = (
     "CREATE TABLE IF NOT EXISTS {tabela} ("
-    "impressao TEXT NOT NULL, placement TEXT NOT NULL, count INTEGER NOT NULL, games TEXT NOT NULL, "
+    "impressao TEXT NOT NULL, placement TEXT NOT NULL, count INTEGER NOT NULL, "
+    f"leitor INTEGER NOT NULL DEFAULT {LEITOR_DESCONHECIDO}, games TEXT NOT NULL, "
     "PRIMARY KEY (impressao, placement)"
     ") WITHOUT ROWID"
 )
@@ -623,15 +661,19 @@ _CRIA_POSICOES = (
 
 A colocação continua sendo a árvore e a resposta continua viajando na folha; a impressão vem antes
 porque toda pergunta é feita sob uma impressão só, e com ela na frente a contagem de uma base e a
-limpeza das outras são faixas contíguas da mesma árvore."""
+limpeza das outras são faixas contíguas da mesma árvore.
 
-_GRAVA_LINHA = "INSERT OR REPLACE INTO positions (impressao, placement, count, games) VALUES (?, ?, ?, ?)"
+O leitor fica **fora** da chave: uma posição tem uma resposta por base, e a do leitor novo substitui a
+do velho em vez de morar ao lado dela. E fica antes de `games`, que é o campo longo -- conferir a
+versão não pode custar ler a lista de partidas até o fim."""
+
+_GRAVA_LINHA = "INSERT OR REPLACE INTO positions (impressao, placement, count, leitor, games) VALUES (?, ?, ?, ?, ?)"
 
 
 def _prepara(conexao: sqlite3.Connection) -> None:
-    """As tabelas na versão de agora. Uma da versão 1 é migrada antes, sem perder linha."""
-    if _versao_do_esquema(conexao) == 1:
-        _migra_da_versao_um(conexao)
+    """As tabelas na versão de agora. A de um esquema anterior é migrada antes, sem perder linha."""
+    if 0 < _versao_do_esquema(conexao) < STORE_VERSION:
+        _migra_do_esquema_anterior(conexao)
     conexao.execute(_CRIA_POSICOES.format(tabela="positions"))
     conexao.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     conexao.execute("INSERT OR IGNORE INTO meta VALUES ('version', ?)", (str(STORE_VERSION),))
@@ -639,11 +681,14 @@ def _prepara(conexao: sqlite3.Connection) -> None:
 
 
 def _versao_do_esquema(conexao: sqlite3.Connection) -> int:
-    """0 sem tabela, 1 sem a coluna `impressao`, 2 com ela. Lido do esquema, e não de `meta`."""
+    """0 sem tabela, 1 sem a coluna `impressao`, 2 sem `leitor`, 3 com as duas. Lido do esquema, e
+    não de `meta`."""
     colunas = {str(linha[1]) for linha in conexao.execute("PRAGMA main.table_info(positions)")}
     if not colunas:
         return 0
-    return 2 if "impressao" in colunas else 1
+    if "impressao" not in colunas:
+        return 1
+    return 3 if "leitor" in colunas else 2
 
 
 def _chave_da_versao_um(conexao: sqlite3.Connection) -> str:
@@ -655,50 +700,63 @@ def _chave_da_versao_um(conexao: sqlite3.Connection) -> str:
     return "?" if chave is None else chave
 
 
-def _migra_da_versao_um(conexao: sqlite3.Connection) -> None:
-    """Põe a impressão gravada em `meta` em cada linha, numa transação. Nenhuma linha se perde.
+def _migra_do_esquema_anterior(conexao: sqlite3.Connection) -> None:
+    """Traz a versão 1 ou a 2 para a de agora, numa transação. Nenhuma linha se perde.
+
+    A impressão da versão 1 vem de `meta`; a da 2 já está na linha. **O leitor das duas entra como
+    desconhecido** (o padrão da coluna): nada no arquivo diz qual foi, e a data não serve -- um cache
+    criado antes de um conserto e gravado depois tem linhas dos dois leitores.
 
     É a única troca de tabela do módulo: cria a nova, copia, e só então derruba a antiga, tudo
-    dentro do mesmo `BEGIN IMMEDIATE` -- um processo morto no meio deixa a versão 1 intacta. O
+    dentro do mesmo `BEGIN IMMEDIATE` -- um processo morto no meio deixa a versão anterior intacta. O
     esquema é relido **depois** de tomar a trava, porque um segundo processo que abrisse ao mesmo
     tempo encontraria a tabela já migrada, e copiá-la de novo com a chave de `meta` (já apagada)
     trocaria a impressão de todas as linhas.
     """
     conexao.execute("BEGIN IMMEDIATE")
     try:
-        if _versao_do_esquema(conexao) != 1:
+        versao = _versao_do_esquema(conexao)
+        if versao == STORE_VERSION:
             conexao.rollback()
             return
-        chave = _chave_da_versao_um(conexao)
-        conexao.execute("DROP TABLE IF EXISTS positions_v2")
-        conexao.execute(_CRIA_POSICOES.format(tabela="positions_v2"))
-        conexao.execute(
-            "INSERT INTO positions_v2 (impressao, placement, count, games) "
-            "SELECT ?, placement, count, games FROM positions",
-            (chave,),
-        )
+        conexao.execute("DROP TABLE IF EXISTS positions_nova")
+        conexao.execute(_CRIA_POSICOES.format(tabela="positions_nova"))
+        if versao == 1:
+            conexao.execute(
+                "INSERT INTO positions_nova (impressao, placement, count, games) "
+                "SELECT ?, placement, count, games FROM positions",
+                (_chave_da_versao_um(conexao),),
+            )
+        else:
+            conexao.execute(
+                "INSERT INTO positions_nova (impressao, placement, count, games) "
+                "SELECT impressao, placement, count, games FROM positions"
+            )
         conexao.execute("DROP TABLE positions")
-        conexao.execute("ALTER TABLE positions_v2 RENAME TO positions")
+        conexao.execute("ALTER TABLE positions_nova RENAME TO positions")
         conexao.execute("DELETE FROM meta WHERE key = 'database'")
         conexao.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?)", (str(STORE_VERSION),))
         conexao.commit()
     except sqlite3.Error:
         conexao.rollback()
         raise
-    logger.info("Cache de posições migrado para a versão %d: cada linha leva agora a impressão da base.", STORE_VERSION)
+    logger.info("Cache de posições migrado para a versão %d: cada linha diz agora a base e o leitor.", STORE_VERSION)
 
 
-def _le_a_versao_um(conexao: sqlite3.Connection) -> None:
-    """Uma conexão só de leitura sobre a versão 1 enxerga o esquema de agora, sem gravar nada.
+def _le_o_esquema_anterior(conexao: sqlite3.Connection) -> None:
+    """Uma conexão só de leitura sobre a versão 1 ou a 2 enxerga o esquema de agora, sem gravar nada.
 
     Uma vista temporária chamada `positions` -- o `temp` vem antes do `main` na resolução de nomes
-    do SQLite -- põe a impressão de `meta` como coluna constante. Ela mora no banco temporário da
-    conexão, e o arquivo não é tocado: quem só lê não migra.
+    do SQLite -- põe o que falta como coluna constante: o leitor desconhecido e, na versão 1, a
+    impressão de `meta`. Ela mora no banco temporário da conexão, e o arquivo não é tocado: quem só
+    lê não migra.
     """
-    literal = _chave_da_versao_um(conexao).replace("'", "''")
+    impressao = "impressao"
+    if _versao_do_esquema(conexao) == 1:
+        impressao = "'" + _chave_da_versao_um(conexao).replace("'", "''") + "' AS impressao"
     conexao.execute(
         "CREATE TEMP VIEW positions AS "  # noqa: S608 - o literal e a marca gravada, escapada acima
-        f"SELECT '{literal}' AS impressao, placement, count, games FROM main.positions"
+        f"SELECT {impressao}, placement, count, {LEITOR_DESCONHECIDO} AS leitor, games FROM main.positions"
     )
 
 
@@ -721,18 +779,18 @@ def _fingerprint_gravado(conexao: sqlite3.Connection) -> dict[str, Any]:
 
 def stored_summary(
     path: Path = DEFAULT_STORE_PATH, *, database: Path | Sequence[Path] | None = None
-) -> tuple[int, int]:
-    """Quantas posições valem para `database`, e quantas o arquivo guarda ao todo. Só lê.
+) -> tuple[int, int, int]:
+    """Quantas posições valem para `database`, quantas são dela e de outro leitor, e quantas há ao todo.
 
-    Existe para quem **avisa antes** -- a janela, ao perguntar qual base usar: "N continuam
-    valendo", ou "as N guardadas são de outro conjunto". Desde a S-806 nada é descartado ao abrir,
-    e o aviso diz o que a busca vai aproveitar, não o que ela vai apagar.
+    Só lê. Existe para quem **avisa antes** -- a janela, ao perguntar qual base usar: "N continuam
+    valendo", "N serão perguntadas de novo", ou "as N guardadas são de outro conjunto". Desde a S-806
+    nada é descartado ao abrir, e o aviso diz o que a busca vai aproveitar, não o que ela vai apagar.
 
     Nunca levanta, pela mesma razão do `open_store`: um cache ilegível é "não há cache", e o
     caminho de quem não tem cache é varrer -- que é o comportamento anterior ao módulo.
     """
     with open_store(path, database=database, somente_leitura=True) as loja:
-        return len(loja), loja.guardadas
+        return len(loja), loja.de_outro_leitor, loja.guardadas
 
 
 def same_database(um: dict[str, Any], outro: dict[str, Any]) -> bool:
@@ -765,9 +823,10 @@ def _migra_json(conexao: sqlite3.Connection, origem: Path, fingerprint: dict[str
     **Roda só quando o SQLite acabou de ser criado**, que é a única vez em que ela pode não
     apagar trabalho: com o banco já em pé, o JSON que sobrou no disco é mais velho que ele.
 
-    As linhas entram sob a impressão **do JSON**, e não a de agora (S-806): as de outra base não
-    respondem por esta -- contagem de outra base é resposta errada --, e ficam guardadas para
-    quando aquela base voltar, como qualquer outra linha do cache.
+    As linhas entram sob a impressão **do JSON**, e não a de agora (S-806), e **de leitor
+    desconhecido**: o JSON saiu de uso em 2026-08-18, um dia antes de o leitor aprender a ler a partida
+    com variantes. Nenhuma responde; ficam guardadas, como as de outra base, até serem perguntadas de
+    novo.
     """
     if not origem.exists():
         return 0
@@ -798,6 +857,7 @@ def _migra_json(conexao: sqlite3.Connection, origem: Path, fingerprint: dict[str
                     chave,
                     colocacao,
                     guardada.count,
+                    LEITOR_DESCONHECIDO,
                     json.dumps([jogo.to_dict() for jogo in guardada.games], ensure_ascii=False),
                 )
                 for colocacao, guardada in antigo.positions.items()

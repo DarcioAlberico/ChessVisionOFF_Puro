@@ -318,7 +318,7 @@ de agora, `open_store` chama `_esvazia`. Com 500 linhas feitas sobre `[a.pgn, b.
   conserta isto é o tipo da S-807, que vem antes);
 - o painel de estudo (`qt/painel_de_estudo.py:2721`) e a Galeria abrem do mesmo jeito.
 
-O cache é ~56 minutos de varredura, e é o incidente de 2026-10-18 (~9.810 linhas apagadas).
+O cache é ~56 minutos de varredura.
 
 **Causa.** Premissa 1: "o conjunto parece diferente" é tratado como "o cache não vale", e "não vale" como
 "apague".
@@ -345,6 +345,42 @@ de `meta` vira a impressão de cada linha) e lido sem migrar por quem só lê (v
 `stored_summary` passou a devolver `(valem, guardadas)`. A Galeria segue abrindo para gravar, sem perigo:
 não há mais `DELETE` na abertura. Os docstrings de `config.py` que ainda dizem "`open_store` esvazia" não
 foram tocados (módulo do fecho de medição).
+
+### O incidente que não foi, e o leitor que faltava na impressão (2026-12-24)
+
+**Correção.** Este item citava como motivo "o incidente de 2026-10-18 (~9.810 linhas apagadas)". Conferido
+depois, nada se perdeu ali: 10.635 linhas legíveis nas páginas livres do `games_positions.sqlite` são
+idênticas às do `games_positions.json.migrado` (10.656 posições), que continua inteiro. Eram respostas da
+Lumbras e da PGN_Database, descartadas quando a pasta passou de duas para seis bases. A decisão da S-806
+continua certa pelos caminhos que ela confirmou por script; o exemplo é que não era um.
+
+**Problema** (medido). A impressão diz qual base respondeu, e não com que leitor. O `b1ef848a`
+(2026-08-19) consertou a partida com variantes entre parênteses e a que começa de um `[FEN]`, que antes não
+casavam com posição nenhuma. O "a base não conhece" gravado até ali é resposta, e resposta não volta ao
+alvo: em 2026-12-24 o cache dos estudos ainda errava 6 de 1.000, e o das quatro bases pequenas, 130 de
+2.271. Restaurar o JSON teria sido pior: em 13 de 1.412 posições a Lumbras sozinha tem mais partidas do que
+ele dava para as duas bases juntas (Alekhine–Tartakower 1922 e Anand–Kasparov 1995 entre elas).
+
+**A data não separa as linhas.** O arquivo das quatro bases nasceu 52 minutos antes do conserto e foi
+gravado até dois dias depois; os 130 erros estão todos no primeiro lote, e nada na linha dizia qual era.
+
+**Solução.** `games_db.VERSAO_DO_LEITOR`, gravada em cada linha (esquema 3, coluna `leitor`). Linha de
+outra versão não responde, volta ao alvo, e a resposta nova a substitui: o leitor fica fora da chave,
+porque a do leitor velho, ao contrário da de outra base, não tem quando voltar a valer. As linhas dos
+esquemas 1 e 2 e do JSON entram como leitor desconhecido, que é também o padrão da coluna: um programa
+anterior que grave no arquivo novo não passa por leitor de hoje.
+
+**Preço.** Todo cache existente é perguntado uma vez mais, inclusive os que estavam certos. Nas bases
+pequenas são segundos; o da Lumbras lê 8,6 GB.
+
+**Testes.** `LeitorNoCacheTests`, em `tests/test_games_cache.py`, com o caso real: a partida com variante e
+o "não conhece" gravado no esquema 2. E `VersaoDoLeitorTests`, em `tests/test_games_db.py`: o digest do
+código do leitor, seguido por alcance a partir das portas da varredura, reprova quando ele muda e a versão
+não -- com cinco sabotagens, a primeira delas o defeito de agosto de volta.
+
+**O caso seguinte já tinha chegado.** O `6dcf73e5` (2026-12-19) mudou o leitor -- o comentário que quebra a
+linha num `[%clk` não corta mais a partida -- e a mensagem dele registra que a versão do cache ficava, porque
+não havia onde subir. Ele entra aqui como a versão 4, e foi a guarda que o apontou na junção.
 
 ## S-808 · URI de SQLite por `Path.as_uri()`, e versão ilegível não apaga o índice
 
