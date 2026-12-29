@@ -32,6 +32,15 @@ acervo que mistura as duas. Foi o que a primeira rodada partiu errado.
 
 Ambiguidade não corrige, como em toda decisão do dicionário.
 
+## O vão se compara com os da própria linha
+
+`vollbracht`, `verweisen` e `hierbei` não estão no léxico, e as metades estão. No *Euwe/Kramer* e no Gunderam
+as letras são espaçadas, e todo vão passa dos limites acima. O que separa é onde o vão cai entre os dois que a
+linha tem: 0 é o vão mediano dentro das palavras, e 1 o mediano entre elas. Em três amostras de 80, 96 e 106
+folhas, os 19 cortes errados fora do `f` ficaram até 0,09, e os certos a partir de 0,25 (`PARTE_DO_ESPACO`). Depois
+do `f`, no vão de baixo, os 2 errados em 0,21 e os certos a partir de 0,57 (`PARTE_DO_ESPACO_DO_F`). Linha de uma
+palavra só não tem com o que comparar, e fica como estava.
+
 ## A outra direção
 
 `ganhando` saía `ga n ha ndo` em *Minhas 60*: o vão de quem é estreito passa do limite. `juntar` cola os
@@ -46,7 +55,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from .boxes import Caixa
-from .lexico import PONTUACAO_DE_BORDA
+from .lexico import PONTUACAO_DE_BORDA, conhecida
 from .palavras_curtas import CURTAS, conhecida_ou_curta
 
 LIGADO = True
@@ -60,6 +69,15 @@ VAO_BAIXO_MINIMO = 0.30
 
 VAO_DE_CIMA_MINIMO = 0.15
 """Em alturas-de-x, entre os bboxes, quando a esquerda não é `f`. Mediana sem espaço: 0,11."""
+
+COMPARAR_COM_A_LINHA = True
+"""A reversão da comparação com os vãos da própria linha: sem ela, `vollbracht` sai `voll bracht`."""
+
+PARTE_DO_ESPACO = 0.17
+"""Onde o vão de cima do corte cai entre o vão mediano dentro das palavras (0) e o entre elas (1)."""
+
+PARTE_DO_ESPACO_DO_F = 0.4
+"""O mesmo no vão de baixo, depois do `f`."""
 
 DIREITA_CURTA_MINIMA = 3
 """Letras do pedaço da direita, quando a esquerda não termina em `f`."""
@@ -122,7 +140,7 @@ def cortes(
     quantidade que resolve decide: quem parte em dois não precisa ser comparado com quem parte em três.
     """
     palavra = "".join(chars)
-    if conhecida_ou_curta(palavra, lexico):
+    if conhecida_ou_curta(palavra, lexico) or conhecida(palavra, lexico):
         return None
     if not _SO_LETRAS.match(palavra.strip(PONTUACAO_DE_BORDA)):
         return None
@@ -150,6 +168,14 @@ def cortes(
     return dois[0] if len(dois) == 1 else None
 
 
+def _parte_do_espaco(vao: float, dentro: Sequence[float], entre: Sequence[float]) -> float | None:
+    """Onde o vão cai entre o mediano de dentro das palavras (0) e o de entre elas (1). `None` sem referência."""
+    if not dentro or not entre:
+        return None
+    letra, espaco = float(np.median(dentro)), float(np.median(entre))
+    return None if espaco <= letra else (vao - letra) / (espaco - letra)
+
+
 def corrigir(
     lidos: Sequence[tuple[str, float]],
     caixas: Sequence[Caixa],
@@ -168,16 +194,37 @@ def corrigir(
     from .notacao import peso_de_notacao
 
     base = float(np.median([c.y2 for c in caixas]))
-    for inicio, fim in palavras(caixas, lidos):
+    trechos = palavras(caixas, lidos)
+    abre = {inicio for inicio, _ in trechos}
+    # índice 0: o vão entre os bboxes; índice 1: o da faixa de baixo
+    dentro: tuple[list[float], list[float]] = ([], [])
+    entre: tuple[list[float], list[float]] = ([], [])
+    for n in range(1, len(caixas)):
+        lado = entre if n in abre else dentro
+        lado[0].append(float(caixas[n].x1 - caixas[n - 1].x2))
+        baixo = vao_de_baixo(binaria, caixas[n - 1], caixas[n], base, xh)
+        if baixo is not None:
+            lado[1].append(baixo)
+
+    def e_de_espaco(cima: float, baixo: float, de_f: bool) -> bool:
+        if not COMPARAR_COM_A_LINHA:
+            return True
+        qual, vao, minimo = (1, baixo, PARTE_DO_ESPACO_DO_F) if de_f else (0, cima, PARTE_DO_ESPACO)
+        parte = _parte_do_espaco(vao, dentro[qual], entre[qual])
+        return parte is None or parte >= minimo
+
+    for inicio, fim in trechos:
         chars = [c for c, _ in lidos[inicio:fim]]
         if fim - inicio < 3:
             continue
         candidatos = []
         for k in range(1, fim - inicio):
             vao = vao_de_baixo(binaria, caixas[inicio + k - 1], caixas[inicio + k], base, xh)
-            acima = (caixas[inicio + k].x1 - caixas[inicio + k - 1].x2) / xh
+            cima = float(caixas[inicio + k].x1 - caixas[inicio + k - 1].x2)
             de_f = chars[k - 1] == "f"
-            if vao is not None and vao / xh >= VAO_BAIXO_MINIMO and (de_f or acima >= VAO_DE_CIMA_MINIMO):
+            if vao is None or vao / xh < VAO_BAIXO_MINIMO or not (de_f or cima / xh >= VAO_DE_CIMA_MINIMO):
+                continue
+            if e_de_espaco(cima, vao, de_f):
                 candidatos.append(k)
         if not candidatos:
             continue
@@ -224,7 +271,7 @@ def juntar(texto: str, lexico_sem_nomes: frozenset[str]) -> str:
             if not all(_SO_LETRAS.match(p) for p in nucleos):
                 continue
             unida = "".join(nucleos)
-            if len(unida) < JUNCAO_MINIMA or unida.casefold() not in lexico_sem_nomes:
+            if len(unida) < JUNCAO_MINIMA or not conhecida(unida, lexico_sem_nomes):
                 continue
             if all(_existe(p, lexico_sem_nomes) for p in nucleos):
                 continue
@@ -241,16 +288,19 @@ def juntar(texto: str, lexico_sem_nomes: frozenset[str]) -> str:
 
 def _existe(token: str, lexico: frozenset[str]) -> bool:
     """O token existe por si? Três letras contam como sim: o léxico não as tem, e `cut off` não é `cutoff`."""
-    return len(token) == 3 or token.casefold() in lexico or token.casefold() in CURTAS
+    return len(token) == 3 or conhecida(token, lexico) or token.casefold() in CURTAS
 
 
 __all__ = [
     "ANTES_DE_LANCE",
+    "COMPARAR_COM_A_LINHA",
     "FAIXA_DO_VAO",
     "JUNCAO_MINIMA",
     "JUNTAR_PARTIDAS",
     "LIGADO",
     "NOME_MINIMO",
+    "PARTE_DO_ESPACO",
+    "PARTE_DO_ESPACO_DO_F",
     "VAO_BAIXO_MINIMO",
     "VAO_DE_CIMA_MINIMO",
     "corrigir",

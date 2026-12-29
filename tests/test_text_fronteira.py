@@ -175,6 +175,54 @@ class VaosDoCorteTests(unittest.TestCase):
         self.assertEqual(_texto(lidos), "in 2.")
 
 
+class VaosDaLinhaTests(unittest.TestCase):
+    """`vollbracht`: onde as letras são espaçadas, o vão do corte é o de toda letra, e não o de um espaço."""
+
+    LEXICO = frozenset({"voll", "bracht", "wurde", "of", "like"})
+
+    def _ler(self, palavra: str, corte: int, cima: int, *, letra: int = 3, espaco: int | None = 20, baixo: int | None = None) -> str:
+        """`wurde` e a palavra, com `letra` px entre letras, `espaco` entre as duas e `cima` no corte.
+
+        A tinta de baixo do caractere antes do corte recua até `baixo` px da letra seguinte.
+        """
+        binaria = np.zeros((120, 600), dtype=np.uint8)
+        caixas: list[Caixa] = []
+        chars: list[str] = []
+        trechos = []
+        x = 10
+        for texto in ("wurde", palavra) if espaco is not None else (palavra,):
+            trechos.append((len(chars), len(chars) + len(texto)))
+            for n, char in enumerate(texto, 1):
+                no_corte = texto == palavra and n == corte
+                recuo = (baixo if baixo is not None else 8) - cima if no_corte else 0
+                binaria[80:100, x : x + 12 - recuo] = 255
+                binaria[80:83, x : x + 12] = 255
+                caixas.append(Caixa(x, 80, x + 12, 100))
+                chars.append(char)
+                x += 12 + (cima if no_corte else letra)
+            x += (espaco or 0) - letra
+        with mock.patch("chess_diagram_ocr.text.dicionario.palavras", lambda c, _: trechos):
+            return _texto(fronteira.corrigir(_lidos(chars), caixas, binaria, self.LEXICO, self.LEXICO, xh=20.0))
+
+    def test_o_vao_de_toda_letra_nao_parte(self) -> None:
+        self.assertEqual(self._ler("vollbracht", 4, 3), "wurdevollbracht")
+
+    def test_o_defeito_volta_com_a_constante_desligada(self) -> None:
+        with mock.patch.object(fronteira, "COMPARAR_COM_A_LINHA", False):
+            self.assertEqual(self._ler("vollbracht", 4, 3), "wurdevoll bracht")
+
+    def test_o_vao_maior_que_o_das_letras_parte(self) -> None:
+        self.assertEqual(self._ler("vollbracht", 4, 6), "wurdevoll bracht", "3 de 17: 0,18")
+        self.assertEqual(self._ler("vollbracht", 4, 5), "wurdevollbracht", "2 de 17: 0,12")
+
+    def test_depois_do_f_vale_o_vao_de_baixo(self) -> None:
+        self.assertEqual(self._ler("oflike", 2, 1, baixo=10), "wurdeof like", "7 de 17: 0,41")
+        self.assertEqual(self._ler("oflike", 2, 1, baixo=9), "wurdeoflike", "6 de 17: 0,35")
+
+    def test_linha_de_uma_palavra_fica_como_estava(self) -> None:
+        self.assertEqual(self._ler("vollbracht", 4, 3, espaco=None), "voll bracht")
+
+
 class JuntarTests(unittest.TestCase):
     """S-732, a outra direção: `ganhando` saía `ga n ha ndo`."""
 
