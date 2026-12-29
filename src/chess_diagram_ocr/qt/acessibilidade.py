@@ -139,6 +139,14 @@ def nome_derivado(widget: QWidget) -> str:
     aberta. O leitor de tela anunciava "121, campo de número", e o **nome do controle mudava
     quando a pessoa virava a página**: a identidade do objeto era o conteúdo dele. Para essas
     classes a cascata pula direto para a dica e para o rótulo vizinho, que é onde mora o nome.
+
+    **O rótulo vizinho vem antes da dica, desde 2026-12-25.** A ordem anterior (dica, depois
+    rótulo) foi medida pelo portão `caissa.ui.audit.teclado` em nove diálogos: todo campo que
+    tinha um rótulo à esquerda **e** uma dica era anunciado pela primeira linha da dica --
+    "Abaixo de 10 o motor não vê a tática que a análise existe para achar" como **nome** do campo
+    de profundidade, com "Profundidade (plies):" desenhado 4 px ao lado. A dica explica; o
+    rótulo nomeia; e o leitor de tela já lê a dica como descrição, logo depois do nome. A dica
+    só vira nome quando não há rótulo nenhum na tela.
     """
     if widget.accessibleName():
         return ""
@@ -150,12 +158,12 @@ def nome_derivado(widget: QWidget) -> str:
                     return ""
             except TypeError:  # pragma: no cover - `text(int)` de alguns widgets
                 pass
-    dica = str(widget.toolTip() or "").strip()
-    if dica:
-        return dica.splitlines()[0]
     vizinho = rotulo_vizinho(widget)
     if vizinho:
         return vizinho
+    dica = str(widget.toolTip() or "").strip()
+    if dica:
+        return dica.splitlines()[0]
     return nomes_acessiveis.nome_por_classe(tuple(c.__name__ for c in type(widget).__mro__))
 
 

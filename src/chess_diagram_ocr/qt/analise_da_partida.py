@@ -477,6 +477,7 @@ class JanelaDaAnalise(QDialog):
         pilha.addWidget(self.grafico)
 
         self.lista = QListWidget(self)
+        self.lista.setAccessibleName("Lances julgados")
         self.lista.setFont(tema.fonte_atual(tipografia.CORPO))
         self._julgados = [lance for lance in self._avaliados if lance.juizo]
         for lance in self._julgados:

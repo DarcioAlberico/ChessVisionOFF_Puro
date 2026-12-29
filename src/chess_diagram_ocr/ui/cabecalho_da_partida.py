@@ -97,6 +97,13 @@ class Campo:
 
     dica: str = ""
 
+    nome_acessivel: str = ""
+    """O que o leitor de tela anuncia, quando o rótulo não basta. Vazio = o próprio rótulo.
+
+    Os dois `Elo` se escrevem igual na tela -- quem vê sabe de quem é cada um pela linha em que
+    está --, e um leitor de tela anuncia os dois como "Elo": o portão do teclado reprova o nome
+    repetido na mesma tela. Aqui cada um diz de quem é."""
+
 
 RESULTADOS: tuple[str, ...] = ("*", "1-0", "0-1", "1/2-1/2")
 """Os quatro valores que a etiqueta `Result` aceita, com o "em andamento" primeiro.
@@ -132,9 +139,21 @@ exportar continua com o header que o resto do projeto escreve (`pdf_to_pgn.py:69
 
 CAMPOS: tuple[Campo, ...] = (
     Campo("White", "Brancas"),
-    Campo("WhiteElo", "Elo", estreito=True, dica="Fica fora do PGN quando vazio: Elo não é etiqueta obrigatória."),
+    Campo(
+        "WhiteElo",
+        "Elo",
+        estreito=True,
+        dica="Fica fora do PGN quando vazio: Elo não é etiqueta obrigatória.",
+        nome_acessivel="Elo das brancas",
+    ),
     Campo("Black", "Pretas"),
-    Campo("BlackElo", "Elo", estreito=True, dica="Fica fora do PGN quando vazio: Elo não é etiqueta obrigatória."),
+    Campo(
+        "BlackElo",
+        "Elo",
+        estreito=True,
+        dica="Fica fora do PGN quando vazio: Elo não é etiqueta obrigatória.",
+        nome_acessivel="Elo das pretas",
+    ),
     Campo("Event", "Evento"),
     Campo("Site", "Local"),
     Campo(

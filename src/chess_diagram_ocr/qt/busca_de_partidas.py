@@ -187,6 +187,11 @@ class DialogoDeBusca(QDialog):
         anos = QHBoxLayout()
         self.campo_ano_de = self._campo(LARGURA_DO_NUMERO)
         self.campo_ano_ate = self._campo(LARGURA_DO_NUMERO)
+        # Nome próprio, porque a cascata de `qt/acessibilidade.py` não tem de onde tirar um: o
+        # primeiro campo não tem rótulo antes dele na fileira, e o rótulo do segundo é "até" --
+        # dois campos anunciados "Campo de texto" e "até" numa tela que também tem os do ECO.
+        self.campo_ano_de.setAccessibleName("Ano inicial")
+        self.campo_ano_ate.setAccessibleName("Ano final")
         anos.addWidget(self.campo_ano_de)
         anos.addWidget(QLabel("até", self))
         anos.addWidget(self.campo_ano_ate)
@@ -206,6 +211,8 @@ class DialogoDeBusca(QDialog):
         codigos = QHBoxLayout()
         self.campo_eco_de = self._campo(LARGURA_DO_NUMERO)
         self.campo_eco_ate = self._campo(LARGURA_DO_NUMERO)
+        self.campo_eco_de.setAccessibleName("ECO inicial")
+        self.campo_eco_ate.setAccessibleName("ECO final")
         codigos.addWidget(self.campo_eco_de)
         codigos.addWidget(QLabel("até", self))
         codigos.addWidget(self.campo_eco_ate)

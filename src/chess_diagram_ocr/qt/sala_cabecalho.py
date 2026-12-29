@@ -206,6 +206,9 @@ class JanelaDoCabecalho(QDialog):
                 editor = texto
             if campo.dica:
                 dica_em(editor, campo.dica)
+            # O nome vem da tabela, e não da cascata: a cascata lia a dica como nome, e os dois
+            # "Elo" sairiam iguais. Ver `Campo.nome_acessivel`.
+            editor.setAccessibleName(campo.nome_acessivel or campo.rotulo)
             grade.addWidget(editor, linha, coluna + 1)
             self.campos[campo.chave] = editor
         grade.setColumnStretch(1, 1)

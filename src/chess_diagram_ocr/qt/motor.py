@@ -283,6 +283,9 @@ class LinhasDoMotor(QTextBrowser):
         # número do lance fica colado ao lance por `&nbsp;`, em `_colado`.
         self.setWordWrapMode(QTextOption.WrapMode.WordWrap)
         self.setMinimumHeight(4 * tema.altura_de_linha_atual())
+        # Nome próprio: a área não tem rótulo na tela, e a cascata de `qt/acessibilidade.py`
+        # anunciava a primeira linha da dica abaixo como nome -- 86 caracteres de prosa.
+        self.setAccessibleName("Linhas do motor")
         dica_em(
             self,
             "As melhores linhas que o motor achou, na ordem de quem está no lance: a primeira é a\n"

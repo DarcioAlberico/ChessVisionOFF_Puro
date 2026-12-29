@@ -13,8 +13,10 @@ que falta não é texto -- é a **ligação** entre o texto e o controle, que o 
 
 1. o `accessibleName` que alguém já pôs -- ele ganha de tudo, e é a saída para o caso especial;
 2. o texto do próprio widget (`text()`), que é o que o Qt já anunciaria;
-3. a primeira linha da dica, que costuma ser a frase mais informativa da janela;
-4. o rótulo vizinho no mesmo leiaute -- o `QLabel` imediatamente antes dele;
+3. o rótulo vizinho no mesmo leiaute -- o `QLabel` imediatamente antes dele;
+4. a primeira linha da dica, para o que não tem rótulo na tela (a dica **explica**; quando há
+   rótulo, ele é o nome e ela fica como descrição -- medido pelo portão do teclado em 2026-12-25,
+   que reprovava nove diálogos anunciando a frase de ajuda no lugar do nome);
 5. o nome declarado por classe, aqui embaixo, para o que não tem rótulo por natureza.
 
 **Este módulo é os passos 4 e 5 sem Qt: ele decide, e `qt/acessibilidade.py` executa.** A decisão

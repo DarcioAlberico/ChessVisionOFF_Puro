@@ -228,6 +228,9 @@ class DialogoDoMotor(QDialog):
         )
         grade.addWidget(self.campo_caminho, linha, 1)
         procurar = QPushButton("Procurar…", self)
+        # Os dois botões se escrevem "Procurar…", e quem vê sabe qual é pela linha. Quem ouve
+        # recebe os dois iguais: o nome acessível diz o que cada um procura.
+        procurar.setAccessibleName("Procurar o binário do motor")
         tema.aplicar_papel(procurar, estilos.NEUTRO)
         procurar.clicked.connect(self._procurar_binario)
         grade.addWidget(procurar, linha, 2)
@@ -256,6 +259,7 @@ class DialogoDoMotor(QDialog):
         )
         grade.addWidget(self.campo_tablebase, linha, 1)
         pasta = QPushButton("Procurar…", self)
+        pasta.setAccessibleName("Procurar a pasta de tablebases")
         tema.aplicar_papel(pasta, estilos.NEUTRO)
         pasta.clicked.connect(self._procurar_pasta)
         grade.addWidget(pasta, linha, 2)

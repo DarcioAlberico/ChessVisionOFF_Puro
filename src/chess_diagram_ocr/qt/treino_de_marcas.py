@@ -191,6 +191,7 @@ class JanelaDoModeloDeMarcas(QDialog):
         fora.addWidget(self.lbl_estado)
 
         self.tabela = QTableWidget(0, 3, self)
+        self.tabela.setAccessibleName("Rodadas do treino")
         self.tabela.setHorizontalHeaderLabels(
             ["Marcas achadas no teste", "Inventadas no teste", "Diagramas sem anotação apontados"]
         )

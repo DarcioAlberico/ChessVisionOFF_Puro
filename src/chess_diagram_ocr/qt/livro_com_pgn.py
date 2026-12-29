@@ -517,6 +517,7 @@ class _ListaDosQueFaltam(QDialog):
         self._faltam = list(faltam)
         self.setWindowTitle(f"Diagramas que faltam no PDF ({len(faltam)})")
         self.lista = QListWidget(self)
+        self.lista.setAccessibleName("Diagramas que faltam")
         assert dono.indice is not None
         for diagrama in self._faltam:
             registro = dono.indice.nos[diagrama.no] if diagrama.no is not None else None

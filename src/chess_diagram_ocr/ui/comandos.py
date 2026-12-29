@@ -155,6 +155,17 @@ class Comando:
     a diferença esconderia a dívida em vez de registrá-la. Aqui os dois ficam lado a lado, numa
     linha, onde um teste finalmente os compara."""
 
+    nome_no_leitor: str = ""
+    """O nome que o leitor de tela anuncia, quando o rótulo por extenso é uma **frase**.
+
+    `no_leitor` tira as reticências e o aparte entre parênteses, e isso basta para a maioria.
+    Não basta para o rótulo que explica em vez de nomear: `"Painel de navegação: títulos,
+    folhas, resultados e correções"` são 60 caracteres, e o portão `caissa.ui.audit.teclado`
+    reprova um nome acima de 48 ou com duas orações -- a pessoa que ouve recebe a explicação e
+    não aprende qual é o botão. Cortar nos dois-pontos não serve de regra: em `"Rotulagem: gravar
+    os rótulos"` o nome está **depois** deles. Então quem sabe qual metade nomeia declara aqui.
+    `tests/test_ui_comandos.py` cobra que todo `no_leitor` caiba na régua do portão."""
+
     def __post_init__(self) -> None:
         # `estilo_de_botao` é quem sabe quais papéis existem, e ele já levanta `KeyError` com a
         # mensagem certa. Repetir a lista aqui seria a segunda declaração que este módulo veio
@@ -206,6 +217,8 @@ class Comando:
         anunciados como se fossem nome. Sem o aparte sobram 33, e o comando continua dizendo o que
         faz. A ressalva não se perde -- ela está na dica, que é onde ela sempre esteve para quem vê.
         """
+        if self.nome_no_leitor:
+            return self.nome_no_leitor
         limpo = self.rotulo.strip()
         if limpo.endswith(")") and "(" in limpo:
             limpo = limpo[: limpo.rindex("(")].rstrip()
@@ -269,7 +282,14 @@ CATALOGO: tuple[Comando, ...] = (
     # métodos estão em `caissa.ui.views.declarados`, no molde de `sala_declarada`.
     # C3: a segunda opinião local (S-66), que o corte do Tk apagou e a preferência continuava a
     # prometer. Nasce escondida no painel e aparece quando há diagrama e leitor configurado.
-    Comando("segunda_opiniao", "Segunda opinião: ler o diagrama com o segundo modelo", OCR, estilos.NEUTRO, rotulo_curto="Segunda opinião"),
+    Comando(
+        "segunda_opiniao",
+        "Segunda opinião: ler o diagrama com o segundo modelo",
+        OCR,
+        estilos.NEUTRO,
+        rotulo_curto="Segunda opinião",
+        nome_no_leitor="Ler o diagrama com o segundo modelo",
+    ),
     Comando("rotulagem_ler_pagina", "Rotulagem: ler a página com o modelo do livro", OCR, estilos.NEUTRO, rotulo_curto="Ler (Rotulagem)"),
     Comando("rotulagem_salvar", "Rotulagem: gravar os rótulos", OCR, estilos.NEUTRO, rotulo_curto="Salvar (Rotulagem)"),
     Comando("rotulagem_desenhar", "Rotulagem: desenhar uma caixa de linha", OCR, estilos.NEUTRO, rotulo_curto="Desenhar caixa"),
@@ -305,6 +325,7 @@ CATALOGO: tuple[Comando, ...] = (
         OCR,
         estilos.NEUTRO,
         rotulo_curto="Trazer da revisão",
+        nome_no_leitor="Trazer as correções da Revisão de texto",
     ),
     Comando(
         "exportar_pdf_pesquisavel",
@@ -527,7 +548,14 @@ CATALOGO: tuple[Comando, ...] = (
     # A mesa de texto (S-640): o PDF vai para a esquerda e a aba Texto, larga, para a direita ao
     # abrir o Texto. Interruptor porque a preferência é ligada/desligada; o padrão é ligada.
     Comando("mesa_de_texto", "Mesa de texto: o PDF à esquerda ao abrir o Texto", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Mesa"),
-    Comando("mesa_sempre", "Mesa em toda área: o PDF à esquerda em qualquer aba", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Mesa sempre"),
+    Comando(
+        "mesa_sempre",
+        "Mesa em toda área: o PDF à esquerda em qualquer aba",
+        VISUALIZACAO,
+        estilos.NEUTRO,
+        rotulo_curto="Mesa sempre",
+        nome_no_leitor="Mesa em toda área",
+    ),
     Comando("destacar_mesa", "Destacar a mesa numa janela própria (de novo, devolve)", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Destacar"),
     # O caderno do livro (S-613): o índice das folhas e a marca de conferida. O índice abre e fecha
     # como a paleta de glifos, e não é interruptor pelo mesmo motivo: ele não é preferência guardada.
@@ -537,7 +565,14 @@ CATALOGO: tuple[Comando, ...] = (
     Comando("copiar_formato", "Copiar a formatação do trecho", EDICAO, estilos.NEUTRO, rotulo_curto="Copiar formato"),
     Comando("colar_formato", "Colar a formatação copiada", EDICAO, estilos.NEUTRO, rotulo_curto="Colar formato"),
     Comando("marcas_de_formatacao", "Marcas de formatação (¶ e espaços)", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="¶"),
-    Comando("painel_de_navegacao", "Painel de navegação: títulos, folhas, resultados e correções", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Navegação"),
+    Comando(
+        "painel_de_navegacao",
+        "Painel de navegação: títulos, folhas, resultados e correções",
+        VISUALIZACAO,
+        estilos.NEUTRO,
+        rotulo_curto="Navegação",
+        nome_no_leitor="Painel de navegação",
+    ),
     Comando("bloco_impresso", "Mostrar o bloco impresso sob o cursor na mesa", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Bloco impresso"),
     Comando("modo_foco", "Modo foco: só a folha (Esc sai)", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Foco"),
     Comando("recolher_fita", "Recolher a fita do Texto", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Recolher"),
@@ -546,7 +581,14 @@ CATALOGO: tuple[Comando, ...] = (
     Comando("lista_de_correcoes", "Lista das correções desta folha", OCR, estilos.NEUTRO, rotulo_curto="Correções"),
     Comando("mover_paragrafo_acima", "Mover o parágrafo para cima", EDICAO, estilos.NEUTRO, rotulo_curto="Parágrafo acima"),
     Comando("mover_paragrafo_abaixo", "Mover o parágrafo para baixo", EDICAO, estilos.NEUTRO, rotulo_curto="Parágrafo abaixo"),
-    Comando("codigo_unicode", "Trocar o caractere pelo código Unicode, e de volta", EDICAO, estilos.NEUTRO, rotulo_curto="Código Unicode"),
+    Comando(
+        "codigo_unicode",
+        "Trocar o caractere pelo código Unicode, e de volta",
+        EDICAO,
+        estilos.NEUTRO,
+        rotulo_curto="Código Unicode",
+        nome_no_leitor="Trocar o caractere pelo código Unicode",
+    ),
     Comando("ler_folha_de_novo", "Ler a folha de novo (o motor relê o que está no caderno)", OCR, estilos.NEUTRO, rotulo_curto="Ler de novo"),
     Comando("voltar_a_versao_anterior", "Voltar à versão anterior desta folha", EDICAO, estilos.NEUTRO, rotulo_curto="Versão anterior"),
     Comando("descartar_correcoes", "Descartar as correções desta folha…", EDICAO, estilos.NEUTRO, rotulo_curto="Descartar correções…"),
@@ -562,7 +604,14 @@ CATALOGO: tuple[Comando, ...] = (
     ),
     Comando("texto_ao_lado", "Texto ao lado dos diagramas à esquerda", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Texto ao lado"),
     Comando("tamanho_da_miniatura", "Tamanho das miniaturas dos diagramas", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Miniaturas"),
-    Comando("familia_da_letra", "Letra da folha: proporcional, serifada ou monoespaçada", VISUALIZACAO, estilos.NEUTRO, rotulo_curto="Letra"),
+    Comando(
+        "familia_da_letra",
+        "Letra da folha: proporcional, serifada ou monoespaçada",
+        VISUALIZACAO,
+        estilos.NEUTRO,
+        rotulo_curto="Letra",
+        nome_no_leitor="Letra da folha",
+    ),
     Comando("diagramas_da_folha_a_esquerda", "Alinhar os diagramas desta folha à esquerda", EDICAO, estilos.NEUTRO, rotulo_curto="Folha: à esquerda"),
     Comando("diagramas_da_folha_ao_centro", "Alinhar os diagramas desta folha ao centro", EDICAO, estilos.NEUTRO, rotulo_curto="Folha: ao centro"),
     Comando(
@@ -702,7 +751,14 @@ CATALOGO: tuple[Comando, ...] = (
     # tecla -- a ênfase de hoje já contrariava o critério, e é ela que sai.
     Comando("ler_folha", "Ler o texto desta folha", OCR, estilos.NEUTRO, rotulo_curto="Ler folha"),
     Comando("lingua_do_livro", "Língua do livro…", OCR, estilos.NEUTRO, rotulo_curto="Língua"),
-    Comando("modo_transcricao", "Modo transcrição: digitar a verdade do scan-ouro, às cegas", OCR, estilos.NEUTRO, rotulo_curto="Transcrever"),
+    Comando(
+        "modo_transcricao",
+        "Modo transcrição: digitar a verdade do scan-ouro, às cegas",
+        OCR,
+        estilos.NEUTRO,
+        rotulo_curto="Transcrever",
+        nome_no_leitor="Modo transcrição",
+    ),
     Comando("limpar_cache_de_leitura", "Limpar o cache de leitura", OCR, estilos.NEUTRO, rotulo_curto="Limpar cache"),
     Comando(
         "folha_da_pagina_aberta",
@@ -985,6 +1041,7 @@ CATALOGO: tuple[Comando, ...] = (
         ESTUDO,
         estilos.NEUTRO,
         rotulo_curto="Buscar partidas",
+        nome_no_leitor="Buscar partidas na base",
     ),
     # O índice por nome construído de dentro da janela (S-532), que até a S-527 só existia como
     # `cvoff-games --build-index` num terminal: a busca por nome de "Partidas" o recusa quando ele

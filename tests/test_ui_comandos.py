@@ -839,3 +839,36 @@ class EstadoVazioNomeiaControleQueExisteTests(unittest.TestCase):
                 )
                 return
         self.fail("MENSAGEM_VAZIA não foi encontrada em qt/painel_de_resultado.py")
+
+
+class NomeNoLeitorTests(unittest.TestCase):
+    """O que o leitor de tela anuncia por um comando é um nome, e não a frase que o explica.
+
+    A régua é a do portão `caissa.ui.audit.teclado` (motivo "prosa em vez de nome"): no máximo 48
+    caracteres e nenhuma segunda oração. Em 2026-12-25 ele reprovava seis botões da aba Texto
+    anunciando "Painel de navegação: títulos, folhas, resultados e correções" -- o rótulo do menu
+    inteiro, que explica em vez de nomear. `Comando.nome_no_leitor` é a saída, e este teste é o
+    que impede o sétimo.
+    """
+
+    LETRAS_MAXIMAS = 48
+
+    def test_todo_nome_no_leitor_cabe_na_regua_do_portao(self) -> None:
+        for registro in comandos.CATALOGO:
+            with self.subTest(acao=registro.acao):
+                nome = registro.no_leitor
+                self.assertTrue(nome, "comando sem nome para o leitor de tela")
+                self.assertLessEqual(len(nome), self.LETRAS_MAXIMAS, f"{nome!r} explica em vez de nomear")
+                self.assertNotIn(". ", nome, f"{nome!r} tem duas orações")
+                self.assertNotIn("\n", nome, f"{nome!r} tem quebra de linha")
+
+    def test_o_nome_proprio_vence_o_rotulo(self) -> None:
+        registro = comandos.Comando(
+            "inventado", "Inventado: o que ele faz, em prosa", comandos.ARQUIVO, estilos.NEUTRO,
+            nome_no_leitor="Inventado",
+        )
+        self.assertEqual(registro.no_leitor, "Inventado")
+
+    def test_sem_nome_proprio_o_rotulo_continua_valendo(self) -> None:
+        registro = comandos.Comando("inventado", "Abrir PDF…", comandos.ARQUIVO, estilos.NEUTRO)
+        self.assertEqual(registro.no_leitor, "Abrir PDF")

@@ -56,7 +56,7 @@ from chess_diagram_ocr.qt.paleta_de_marcas import PaletaDeMarcas
 from chess_diagram_ocr.qt.paleta_de_pecas import PaletaDePecas
 from chess_diagram_ocr.qt.tabuleiro_de_marcas import TabuleiroDeMarcas
 from chess_diagram_ocr.service import OcrService
-from chess_diagram_ocr.ui import espaco, estilos, tipografia, tokens
+from chess_diagram_ocr.ui import espaco, estilos, strings, tipografia, tokens
 from chess_diagram_ocr.ui.busy import BusyRegistry, BusyToken
 from chess_diagram_ocr.ui.legality import illegal_save_question
 
@@ -125,6 +125,20 @@ def _marcas_do_modelo(
     except (RuntimeError, ValueError) as exc:
         logger.warning("Modelo de marcas falhou neste recorte: %s", exc)
         return None
+
+
+def _selecionavel_sem_foco(rotulo: QLabel) -> None:
+    """Texto que se copia com o mouse, sem entrar na cadeia de foco do teclado.
+
+    `TextSelectableByMouse` faz o Qt dar `ClickFocus` ao rótulo, e um rótulo focável entra no
+    que o portão do teclado mede: estes cinco nascem **vazios** (aviso, leituras, marcas,
+    sugestão, item) e chegavam ao leitor de tela sem nome nenhum. Um nome fixo esconderia a
+    mensagem que aparece depois -- para um `QLabel`, o `accessibleName` substitui o texto no
+    anúncio --, então o conserto é o rótulo não receber foco: o texto continua selecionável e
+    copiável pelo menu do botão direito, e o leitor de tela o lê como o texto estático que ele é.
+    """
+    rotulo.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    rotulo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
 
 class JanelaDeImportacao(QDialog):
@@ -219,6 +233,8 @@ class JanelaDeImportacao(QDialog):
 
         fonte = QHBoxLayout()
         self.combo_origem = QComboBox(self)
+        # A fileira não tem rótulo: a escolha é o primeiro item, e a cascata lia a dica como nome.
+        self.combo_origem.setAccessibleName("Origem das imagens")
         for _chave, rotulo in ORIGENS:
             self.combo_origem.addItem(rotulo)
         self.combo_origem.currentIndexChanged.connect(self._origem_mudou)
@@ -230,6 +246,7 @@ class JanelaDeImportacao(QDialog):
         )
         self.campo_pasta = QLineEdit(self)
         self.campo_pasta.setPlaceholderText("Pasta das imagens")
+        self.campo_pasta.setAccessibleName("Pasta das imagens")
         self.campo_pasta.returnPressed.connect(self.abrir_pasta)
         escolher = self._botao("Escolher…", self.escolher_pasta, estilos.NEUTRO)
         self.btn_abrir = self._botao("Abrir", self.abrir_pasta, estilos.NEUTRO)
@@ -263,7 +280,7 @@ class JanelaDeImportacao(QDialog):
         # caixa daqui é a pergunta da posição ilegal, que é decisão.
         self.lbl_aviso = QLabel("", self)
         self.lbl_aviso.setWordWrap(True)
-        self.lbl_aviso.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        _selecionavel_sem_foco(self.lbl_aviso)
         fora.addWidget(self.lbl_aviso)
 
         self.conferencia = QGroupBox("Conferência", self)
@@ -315,6 +332,7 @@ class JanelaDeImportacao(QDialog):
         self.campo_fen.setAccessibleName("FEN da posição")
         self.campo_fen.returnPressed.connect(self._fen_digitada)
         self.combo_lado = QComboBox(grupo)
+        self.combo_lado.setAccessibleName(strings.LADO_A_JOGAR)
         for _chave, rotulo in LADOS:
             self.combo_lado.addItem(rotulo)
         linha_fen.addWidget(self.campo_fen, 1)
@@ -322,16 +340,16 @@ class JanelaDeImportacao(QDialog):
         coluna.addLayout(linha_fen)
         self.lbl_leituras = QLabel("", grupo)
         self.lbl_leituras.setWordWrap(True)
-        self.lbl_leituras.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        _selecionavel_sem_foco(self.lbl_leituras)
         coluna.addWidget(self.lbl_leituras)
         self.lbl_marcas = QLabel("", grupo)
         self.lbl_marcas.setWordWrap(True)
-        self.lbl_marcas.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        _selecionavel_sem_foco(self.lbl_marcas)
         coluna.addWidget(self.lbl_marcas)
         linha_sugestao = QHBoxLayout()
         self.lbl_sugestao = QLabel("", grupo)
         self.lbl_sugestao.setWordWrap(True)
-        self.lbl_sugestao.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        _selecionavel_sem_foco(self.lbl_sugestao)
         self.btn_sugestao = self._botao("Aceitar a sugestão", self.aceitar_sugestao, estilos.NEUTRO)
         dica_em(
             self.btn_sugestao,
@@ -371,7 +389,7 @@ class JanelaDeImportacao(QDialog):
 
         self.lbl_item = QLabel("", self.conferencia)
         self.lbl_item.setWordWrap(True)
-        self.lbl_item.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        _selecionavel_sem_foco(self.lbl_item)
         dentro.addWidget(self.lbl_item)
 
         acoes = QHBoxLayout()
