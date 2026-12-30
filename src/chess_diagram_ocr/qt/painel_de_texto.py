@@ -48,13 +48,14 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtGui import QKeyEvent, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QMenu, QTextEdit, QVBoxLayout, QWidget
 
+from chess_diagram_ocr import marcas_de_casa as mc
 from chess_diagram_ocr.config import DEFAULT_DPI
 from chess_diagram_ocr.qt import atalhos as qt_atalhos
 from chess_diagram_ocr.qt import texto_correcao, texto_leitura
@@ -76,6 +77,9 @@ from chess_diagram_ocr.ui.busy import BusyRegistry
 from chess_diagram_ocr.ui.livros import ChaveDoLivro, chave_do_livro
 from chess_diagram_ocr.ui.state import AppState
 from chess_diagram_ocr.ui.texto_declarado import ACOES_PROPRIAS, COMANDOS_DA_ABA
+
+if TYPE_CHECKING:
+    from chess_diagram_ocr.qt.painel_de_resultado import PainelDeResultado
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +190,8 @@ class PainelDeTexto(QWidget):
         (item 24). Não a cada tecla: `correcao.correcoes` compara bloco a bloco por `difflib`."""
         self._marcas: dict[tuple[ChaveDoLivro | None, int], tuple[dict[str, str] | None, ...]] = {}
         """As marcas de casa de cada diagrama, por `(livro, folha)`, como `_posicoes` e pelas mesmas razões."""
+        self._anotadas: dict[tuple[ChaveDoLivro | None, int], dict[int, mc.MarcasDoDiagrama]] = {}
+        """O que a pessoa anotou em cada diagrama no Resultado, por `(livro, folha)` e diagrama."""
         self._posicoes: dict[tuple[ChaveDoLivro | None, int], tuple[str, ...]] = {}
         """O campo de peças de cada diagrama, por `(livro, folha)`, como o OCR de diagramas do
         produto leu. Por folha porque a leitura dos diagramas e a do texto chegam em qualquer
@@ -462,6 +468,7 @@ class PainelDeTexto(QWidget):
         if chave_do_livro(novo) != chave_do_livro(self._pdf):
             self._posicoes.clear()  # as posições são do livro que saiu (item 11)
             self._marcas.clear()
+            self._anotadas.clear()
             self.caderno.abrir_caderno(novo)
             self.leitura.carregar_lingua_do_livro()
             if self.caderno.aberto is None:
@@ -786,6 +793,11 @@ class PainelDeTexto(QWidget):
         """A leitura dos diagramas da folha: a posição de cada um agora, e as marcas quando a thread as ler."""
         self.definir_posicoes(pagina, [d.placement for d in diagramas])
         self.leitor_de_marcas.ler(chave_do_livro(self._pdf), pagina, [d.board_rgb for d in diagramas])
+
+    def ligar_ao_resultado(self, resultado: PainelDeResultado) -> None:
+        """Os dois fios das marcas entre as abas: a sugestão vai ao Resultado, e o que a pessoa anota lá volta à folha."""
+        self.leitor_de_marcas.opinioes.connect(resultado.definir_opinioes)
+        resultado.anotou_marcas.connect(self.miniaturas.anotar_marcas)
 
     def _chegaram_marcas(self, livro: object, pagina: int, marcas: object) -> None:
         """As marcas lidas na thread, se o livro ainda for o da aba. Slot: não levanta (qFatal no PyQt6)."""

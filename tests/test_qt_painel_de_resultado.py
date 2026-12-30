@@ -24,9 +24,11 @@ from ambiente_de_teste import pasta_temporaria
 from qt_app import MOTIVO, TEM_PYQT, aplicacao, esperar_ate
 
 from chess_diagram_ocr import marcas_de_casa as mc
+from chess_diagram_ocr import opiniao_das_marcas as om
 from chess_diagram_ocr.config import PIECE_CLASSES
 from chess_diagram_ocr.service import RecognizedDiagram
 from chess_diagram_ocr.ui import atalhos, barra_do_resultado, board_edit, comandos, strings
+from chess_diagram_ocr.ui.livros import chave_do_livro
 
 if TEM_PYQT:
     from chess_diagram_ocr.qt import decisoes_de_diagrama
@@ -1383,6 +1385,49 @@ class MarcasImpressasTests(PainelTests):
         self.assertTrue(self.painel.tabuleiro.marcas().vazia)
         self.painel.restaurar_pagina(0)
         self.assertEqual(self.painel.tabuleiro.marcas().casas, {"c6": mc.X})
+
+    # ------------------------------------------------------------- a sugestão e a folha
+
+    SETA = mc.Traco(mc.SETA, (5.0, 4.0), (7.0, 2.0))
+
+    def sugerir(self, *opinioes: om.Opiniao | None, livro: str = "livro.pdf") -> None:
+        self.painel.declarar_contexto(documento=lambda: "livro.pdf", parametros=self.painel._parametros)
+        self.painel.definir_opinioes(chave_do_livro(livro), 0, list(opinioes))
+
+    def test_a_sugestao_aparece_e_so_aceita_vira_anotacao(self) -> None:
+        self.carregar(COM_PEAO_EM_F6)
+        anotadas: list[tuple[object, ...]] = []
+        self.painel.anotou_marcas.connect(lambda *args: anotadas.append(args))
+        self.sugerir(om.Opiniao(casas={"f6": mc.ESTRELA_PRETA}, tracos=(self.SETA,)))
+        self.assertTrue(self.painel.btn_sugestao.isVisible())
+        self.assertIn("Sugestão, ainda não anotada", self.painel.lbl_marcas.text())
+        self.assertTrue(self.painel.tabuleiro.marcas().vazia)
+        self.assertEqual(anotadas, [], "a sugestão não é anotação, e não vai à folha")
+
+        self.painel.btn_sugestao.click()
+        esperada = mc.MarcasDoDiagrama(casas={"f6": mc.ESTRELA_PRETA}, tracos=(self.SETA,))
+        self.assertEqual(self.painel.tabuleiro.marcas(), esperada)
+        self.assertEqual(anotadas, [("livro.pdf", 0, 0, esperada)])
+        self.assertEqual(self.painel.modelo.fen_at(0), LEGAL, "a estrela lida como peão ficou na posição")
+        self.assertFalse(self.painel.btn_sugestao.isVisible())
+
+        self.painel.desfazer()
+        self.assertEqual(anotadas[-1], ("livro.pdf", 0, 0, mc.MarcasDoDiagrama()), "o Ctrl+Z não chegou à folha")
+        self.assertEqual(self.painel.modelo.fen_at(0), COM_PEAO_EM_F6)
+
+    def test_a_sugestao_e_do_diagrama_e_da_leitura(self) -> None:
+        self.carregar(LEGAL, LEGAL)
+        self.sugerir(om.Opiniao(tracos=(self.SETA,)), None)
+        self.assertTrue(self.painel.btn_sugestao.isVisible())
+        self.painel.andar(1)
+        self.assertFalse(self.painel.btn_sugestao.isVisible(), "a sugestão do diagrama 1 passou para o 2")
+        self.carregar(LEGAL)
+        self.assertFalse(self.painel.btn_sugestao.isVisible(), "a página relida tem outra contagem de diagramas")
+
+    def test_a_sugestao_de_outro_livro_nao_entra(self) -> None:
+        self.carregar()
+        self.sugerir(om.Opiniao(tracos=(self.SETA,)), livro="outro.pdf")
+        self.assertFalse(self.painel.btn_sugestao.isVisible())
 
     # ------------------------------------------------------------------------- gravar
 

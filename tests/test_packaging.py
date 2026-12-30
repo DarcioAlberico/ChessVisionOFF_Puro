@@ -316,8 +316,11 @@ class TamanhoDaJanelaTests(unittest.TestCase):
     decomposição antes de lê-la seria colidir com ela.
     """
 
-    LIMITE = 1864
+    LIMITE = 1865
     """Linhas de `qt/janela.py`. Ver o docstring da classe antes de mudar.
+
+    **1.864 -> 1.865 em 2026-12-26**: a linha que liga a aba Texto ao Resultado nas marcas dos diagramas. Os dois fios
+    estão em `PainelDeTexto.ligar_ao_resultado`; a janela só apresenta um painel ao outro.
 
     **1.856 -> 1.864 em 2026-12-19**: a janela pergunta antes de uma leitura nova passar por cima da correção, lembra
     os diagramas da página restaurada e carimba «salvo» na página do editor. Quem decide é o painel

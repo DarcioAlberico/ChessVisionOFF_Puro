@@ -27,6 +27,9 @@ dependencies = [
     # Faixa estreita (do PR #54): projeto de 2026, com 24 versoes em dois meses, e o que foi
     # medido nos 253 livros do acervo e a 0.43.
     "djvu-rs>=0.43,<0.44",
+    # A suite Caissa, no checkout ao lado (`suite_vizinha`), grava as fontes do EPUB com ele: e a
+    # unica dependencia dela que a exportacao pela janela pede e este projeto nao tinha.
+    "fonttools>=4.50",
     "torch>=2.6",
     "torchvision>=0.21",
     "chess>=1.11",
@@ -118,6 +121,8 @@ cvoff-experiment = "chess_diagram_ocr.cli.experiment:main"
 cvoff-gallery = "chess_diagram_ocr.cli.gallery:main"
 cvoff-scan = "chess_diagram_ocr.cli.scan:main"
 cvoff-marcas = "chess_diagram_ocr.cli.marcas:main"
+# Leva ao livro da suite as posicoes que ja estavam salvas no labels.csv.
+cvoff-posicoes = "chess_diagram_ocr.cli.posicoes:main"
 cvoff-export-onnx = "chess_diagram_ocr.cli.export_onnx:main"
 # Diz quais itens do plano de reconhecimento de texto (S-178 a S-217) ja existem no disco.
 # Olha o disco, nao o documento: `tests/test_text_status.py` e quem compara os dois.

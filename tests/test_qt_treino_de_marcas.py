@@ -9,6 +9,7 @@ número que o modelo tira aqui não interessa: quatro tabuleiros não ensinam ma
 from __future__ import annotations
 
 import csv
+import threading
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -132,6 +133,28 @@ class JanelaDoModeloDeMarcasTests(unittest.TestCase):
         self.assertIsNone(rodada.caminho)
         self.assertIn("vazio", rodada.mensagem)
         self.assertFalse(self.janela.btn_instalar.isEnabled())
+
+    def test_a_janela_apagada_no_meio_para_o_treino_sem_erro_na_thread(self) -> None:
+        janela = tdm.JanelaDoModeloDeMarcas(caminhos=lambda: (self.csv, self.samples, self.splits))
+        comecou, solta, vistos = threading.Event(), threading.Event(), []
+
+        def rodada(_epocas: int, _tabuleiros: int | None, cancelar: threading.Event) -> tdm.RodadaDoTreino:
+            comecou.set()
+            solta.wait(10)
+            janela._dizer("Treinando", 1, 2)
+            vistos.append(cancelar.is_set())
+            return tdm.RodadaDoTreino()
+
+        with mock.patch.object(janela, "_rodada", rodada):
+            janela.treinar()
+            trabalho = janela._trabalho
+            assert trabalho is not None
+            self.assertTrue(comecou.wait(10))
+            descartar(janela)
+            solta.set()
+            trabalho.join(10)  # a exceção na thread reprovaria este teste no `conftest`
+        self.assertFalse(trabalho.is_alive())
+        self.assertEqual(vistos, [True], "o aviso passou, e o treino soube que devia parar")
 
     def test_fechar_esconde_e_o_treino_segue(self) -> None:
         self.janela.abrir()

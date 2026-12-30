@@ -75,14 +75,24 @@ def cache_note(bases: Sequence[Path], *, store_path: Path | None = None) -> str:
     """O que o cache deste conjunto tem hoje, e o que a próxima busca fará com ele.
 
     Lê o cache **em modo leitura** (`stored_summary`). Desde a S-806 nada é descartado ao abrir: o
-    que é de outro conjunto de arquivos fica guardado e só não responde por este.
+    que é de outro conjunto de arquivos fica guardado e só não responde por este. O que é deste
+    conjunto e foi lido por uma versão anterior do programa também não responde, e o motivo é outro:
+    dizer "outro conjunto" mandaria a pessoa procurar um arquivo que não mudou.
     """
     if not bases:
         return "Nenhuma base marcada: as buscas não têm onde procurar."
     caminho = store_path if store_path is not None else store_path_for(bases)
-    valem, guardadas = stored_summary(caminho, database=list(bases))
+    valem, de_outro_leitor, guardadas = stored_summary(caminho, database=list(bases))
+    frases = []
     if valem:
-        return f"{valem} posição(ões) já respondidas continuam valendo — a busca só pergunta o que faltar."
+        frases.append(f"{valem} posição(ões) já respondidas continuam valendo — a busca só pergunta o que faltar.")
+    if de_outro_leitor:
+        frases.append(
+            f"{de_outro_leitor} posição(ões) deste conjunto foram respondidas por uma versão anterior da leitura "
+            "das partidas, e serão perguntadas de novo quando uma busca passar por elas."
+        )
+    if frases:
+        return " ".join(frases)
     if not guardadas:
         return "Sem respostas guardadas para este conjunto: a primeira busca por posição lê os arquivos inteiros."
     return (

@@ -126,6 +126,7 @@ class CadernoDaAba(QObject):
         marcas = self._aba._marcas.get((chave_do_livro(pagina.documento), int(pagina.pagina)))
         if marcas:
             pagina = pagina.com_marcas(marcas)
+        pagina = self._aba.miniaturas.com_as_anotacoes(pagina)
         self._aba._pagina = pagina
         self._aba._pagina_rgb = folha_rgb
         self._aba._folha_por_ler = None

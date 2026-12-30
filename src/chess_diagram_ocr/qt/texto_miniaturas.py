@@ -31,6 +31,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QToolTip
 
+from chess_diagram_ocr import marcas_de_casa as mc
 from chess_diagram_ocr.qt import tema
 from chess_diagram_ocr.qt.imagens import pixmap_de_rgb
 from chess_diagram_ocr.text import rico
@@ -386,6 +387,8 @@ class MiniaturasDoTexto(QObject):
         é leitura, não edição.
         """
         chave = (chave_do_livro(self._aba._pdf), int(pagina))
+        if len(self._aba._posicoes.get(chave, posicoes)) != len(posicoes):
+            self._aba._anotadas.pop(chave, None)  # outra contagem: a anotação do diagrama 2 pode ser de outro
         self._aba._posicoes[chave] = tuple(str(p or "") for p in posicoes)
         guardadas = self._aba._posicoes[chave]
         self._aplicar_leitura(pagina, lambda folha: folha.com_posicoes(guardadas))
@@ -400,7 +403,61 @@ class MiniaturasDoTexto(QObject):
         chave = (chave_do_livro(self._aba._pdf), int(pagina))
         self._aba._marcas[chave] = tuple(None if m is None else dict(m) for m in marcas)
         guardadas = self._aba._marcas[chave]
-        self._aplicar_leitura(pagina, lambda folha: folha.com_marcas(guardadas))
+        self._aplicar_leitura(pagina, lambda folha: self.com_as_anotacoes(folha.com_marcas(guardadas)))
+
+    def com_as_anotacoes(self, folha: PaginaLida) -> PaginaLida:
+        """A folha com o que a pessoa anotou nos diagramas dela, por cima do que os leitores viram."""
+        for indice, marcas in self._aba._anotadas.get((chave_do_livro(folha.documento), int(folha.pagina)), {}).items():
+            folha = self._com_a_anotacao(folha, indice, marcas)
+        return folha
+
+    def _com_a_anotacao(
+        self, folha: PaginaLida, indice: int, marcas: mc.MarcasDoDiagrama, antes: mc.MarcasDoDiagrama | None = None
+    ) -> PaginaLida:
+        lidas = self._aba._marcas.get((chave_do_livro(folha.documento), int(folha.pagina)), ())
+        return folha.com_anotacao(
+            indice,
+            marcas.casas,
+            [(t.tipo, *t.de, *t.para) for t in marcas.tracos],
+            lidas=lidas[indice] if indice < len(lidas) else None,
+            antes=None if antes is None else antes.casas,
+        )
+
+    def anotar_marcas(self, livro: str, pagina: int, indice: int, marcas: mc.MarcasDoDiagrama) -> None:
+        """O que a pessoa marcou num diagrama do Resultado, na folha da tela e na que o caderno guarda.
+
+        **A do caderno é regravada na hora, com o estado e a conta que tinha**: a folha já corrigida é a que
+        vai ao livro, e quem anota a seta depois de fechá-la não a reabriria só para gravar. O texto por
+        gravar da folha da tela não vai junto -- ele continua por gravar, como estava.
+        """
+        chave = (chave_do_livro(livro), int(pagina))
+        if chave[0] is None or chave[0] != chave_do_livro(self._aba._pdf):
+            return
+        anotadas = self._aba._anotadas.setdefault(chave, {})
+        antes = anotadas.get(indice)
+        anotadas[indice] = marcas
+
+        def aplicar(folha: PaginaLida) -> PaginaLida:
+            return self._com_a_anotacao(folha, indice, marcas, antes)
+
+        self._aplicar_leitura(pagina, aplicar)
+        cad = self._aba.caderno.aberto
+        guardada = None if cad is None else cad.estado(int(pagina))
+        doc = None if cad is None or guardada is None or cad.somente_leitura else cad.folha(int(pagina))
+        if cad is None or guardada is None or doc is None or doc.origem is None:
+            return
+        nova = aplicar(doc.origem)
+        if nova is doc.origem:
+            return
+        try:
+            cad.gravar(
+                rico.DocumentoRico(corridas=doc.corridas, origem=nova),
+                estado=guardada.estado,
+                correcoes=guardada.correcoes,
+            )
+        except OSError as erro:
+            logger.warning("O caderno não gravou as marcas da folha %d: %s", pagina + 1, erro)
+            self._aba.estado.emit(f"O caderno não gravou as marcas da folha {pagina + 1}: {erro}.")
 
     def _aplicar_leitura(self, pagina: int, aplicar: Callable[[PaginaLida], PaginaLida]) -> None:
         """Põe na folha da tela o que a leitura dos diagramas trouxe, sem virar alteração por gravar."""

@@ -17,6 +17,8 @@ faz, e um item cinza sem dica faria a pessoa procurar o defeito na própria máq
 aba Texto (`text/caderno_na_suite.py`), que entram no lugar da leitura dela dessas páginas. Uma
 suíte de antes do R7 não conhece o argumento: `montar` o tira, e o livro sai com a leitura dela,
 como sempre saiu, em vez de a exportação falhar num `TypeError`.
+
+**E as posições salvas sem a suíte também**: `comecar` as entrega antes (`entregar_guardadas`).
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from typing import Any, Protocol
 
 from PyQt6.QtWidgets import QWidget
 
+from chess_diagram_ocr.qt.decisoes_de_diagrama import entregar_guardadas
+
 __all__ = ["COMANDOS", "MOTIVO_AUSENTE", "ExportadorDeLivro", "disponivel", "montar"]
 
 logger = logging.getLogger(__name__)
@@ -40,7 +44,8 @@ FORMATO_DO_COMANDO: dict[str, str] = {"exportar_epub": "epub", "exportar_docx": 
 
 MOTIVO_AUSENTE = (
     "Precisa da suíte Caïssa (caissa.export), que não está ao alcance deste programa.\n"
-    "No Caissa.exe ela vem junto; num checkout, rode com o Python 3.11 da suíte."
+    "No Caissa.exe ela vem junto; num checkout, ela é procurada na pasta ao lado\n"
+    "(Suite_de_Edicao_de_Xadrez) e precisa do fonttools: uv sync."
 )
 
 
@@ -91,6 +96,13 @@ def montar(
             return comecar(*args, **kwargs)
 
         exportador.comecar = _sem_folhas
+    comecar_da_suite = exportador.comecar
+
+    def _com_as_posicoes(pdf_path: Path | None, *args: object, **kwargs: object) -> bool:
+        entregar_guardadas(pdf_path)
+        return bool(comecar_da_suite(pdf_path, *args, **kwargs))
+
+    exportador.comecar = _com_as_posicoes
     exportador.estado.connect(dizer)
     exportador.controles.connect(trancar)
     return exportador

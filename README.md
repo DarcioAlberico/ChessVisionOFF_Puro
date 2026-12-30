@@ -204,7 +204,7 @@ remoto que ninguem pediu ainda.
 
 ## Comandos de linha
 
-Depois da instalacao, **49 comandos** ficam disponiveis no ambiente -- a contagem sai de
+Depois da instalacao, **50 comandos** ficam disponiveis no ambiente -- a contagem sai de
 `[project.scripts]` e e conferida por `tests/test_docs.py` (S-135). Todos aceitam `-v` para
 log em nivel DEBUG, e todos falham em pt-BR com codigo de saida por classe (S-126). Os mais
 usados estao no bloco abaixo, com exemplos; a lista inteira vem logo depois dele.
@@ -306,10 +306,17 @@ cvoff-census --csv nova.csv --baseline docs/metrics/deteccao_base.csv --fail-on-
 cvoff-experiment --epochs 3
 cvoff-experiment --only referencia gap --epochs 8
 
-# Exportacao ONNX (S-30): backend alternativo para CPU. Confere paridade numerica
-# com o torch em tolerancia de 1e-4 sobre o split de teste antes de dar por bom.
+# Exportacao ONNX (S-30): backend alternativo para CPU, e o par que outro programa usa.
+# Grava <nome>.onnx + <nome>.json (classes, preparo da casa, ordem de leitura,
+# temperatura e SHA-256 do .onnx). Confere paridade numerica com o torch em tolerancia
+# de 1e-4 sobre o split de teste, e que o leitor avulso monta a entrada de cada
+# tabuleiro byte a byte igual ao programa, antes de dar por bom.
 # Requer o extra: uv sync --extra onnx
 cvoff-export-onnx --model models/piece_classifier.pt
+
+# Ler tabuleiros ja recortados com o par, sem torch. O arquivo e um so (numpy, opencv e
+# onnxruntime) e se copia para outro projeto.
+python src/chess_diagram_ocr/leitor_de_diagrama_onnx.py models/piece_classifier.onnx tabuleiro.png
 
 # O mesmo para o classificador de caracteres: grava <nome>.onnx + <nome>.json (mapa de
 # classes, temperatura, preparo da entrada e SHA-256 do .onnx) e confere a paridade com
@@ -524,6 +531,7 @@ aqui reprova a suite, e a falha imprime o bloco certo.
 - `cvoff-gallery` -- `chess_diagram_ocr.cli.gallery`
 - `cvoff-scan` -- `chess_diagram_ocr.cli.scan`
 - `cvoff-marcas` -- `chess_diagram_ocr.cli.marcas`
+- `cvoff-posicoes` -- `chess_diagram_ocr.cli.posicoes`
 - `cvoff-export-onnx` -- `chess_diagram_ocr.cli.export_onnx`
 - `cvoff-texto-status` -- `chess_diagram_ocr.cli.text_status`
 - `cvoff-texto-placar` -- `chess_diagram_ocr.cli.texto_placar`
@@ -698,6 +706,8 @@ naquele diagrama de novo.
 - **promover, rebaixar e apagar variante** (S-275), com `Ctrl+Z` no lugar em que o foco estiver;
 - **anotacao por lance**: comentario, simbolo (`!`, `?!`, `+-`) e setas desenhadas com o botao
   direito -- `Shift` vermelho, `Alt` azul, `Ctrl` amarelo (S-277 a S-279);
+- **as setas vao ao livro**: as setas e as casas marcadas do lance saem desenhadas no diagrama do EPUB,
+  do DOCX e da folha impressa -- no diagrama inicial e nos pedidos com `[%D]`
 - **o estudo do livro fica em `data/estudos/<livro>.pgn`** (S-271), um PGN com uma partida por
   diagrama e com `SourcePDF`, `Page` e `Diagram` nos headers. E PGN de verdade: abre no ChessBase e
   no Scid como base de partidas. A pasta fica fora do git.
@@ -1069,6 +1079,16 @@ probabilidades que o torch em tolerancia de 1e-4 sobre todo o split de teste, e 
 nenhuma discordancia de argmax -- um backend mais rapido que divergisse na terceira casa
 produziria outras FENs.
 
+**Para usar o modelo em outro editor**, o mesmo comando grava `models/piece_classifier.json`
+ao lado do `.onnx`: o contrato que diz o que o `.onnx` sozinho nao diz -- os nomes das 13
+classes, o preparo da casa, a ordem de leitura e a temperatura --, preso ao `.onnx` pelo
+SHA-256. O leitor de referencia e `src/chess_diagram_ocr/leitor_de_diagrama_onnx.py`, um
+arquivo so que usa numpy, opencv e onnxruntime e nao importa nada deste pacote: copie-o junto
+com o par. Para outra linguagem, a lista `preparo.passos` do `.json` descreve o preparo passo a
+passo. Ficam de fora a deteccao do tabuleiro na pagina e o reparo por regras
+(`decode_constrained`): o leitor recebe o tabuleiro ja recortado e entrega a classe mais
+provavel de cada casa.
+
 Numeros medidos de memoria e tempo estao em [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
 
 ## Fluxo recomendado
@@ -1193,17 +1213,20 @@ src/chess_diagram_ocr/
   games_db.py           leitura dos .pgn e a busca por nome e por posicao
   games_index.py        o indice sqlite da base, por nome e por posicao
   detector_de_marcas.py  acha as marcas de casa pela forma, sem modelo; sugere, e a pessoa confirma
+  detector_de_tracos.py  acha as setas, retas e molduras impressas pela geometria; sugere, e a pessoa confirma
   djvu_bzz.py           o decodificador BZZ, so para ler os nomes dentro do DIRM de um DjVu
   djvu_io.py            converte o livro em DjVu para um PDF guardado, e o resto do programa nem fica sabendo
   importacao_de_imagens.py  imagens de fora (relatorio do ChessMeridaOCR, pastas soltas) para o dataset, com conferencia
   inference.py          carga do modelo, predicao de FEN e TTA
   labels.py             a porta unica do labels.csv: LabelStore (S-51)
   lance_seguinte.py     o primeiro lance impresso sob o diagrama jogado sobre a leitura, e a troca unica que o faz fechar (C11)
+  leitor_de_diagrama_onnx.py  o .onnx de pecas lido sem torch e sem este pacote, pelo contrato .json; o arquivo que outro editor copia (S-30)
   livro_com_pgn.py      cada diagrama do PDF digital casado com o no do PGN do livro, e o estado dele (S-587)
   logging_setup.py      configuracao de logging
   marcas_de_casa.py     as marcas impressas no diagrama (bolinha, estrela, seta...) e o arquivo delas, fora da FEN
   medicao_de_marcas.py  o teste congelado e os alarmes de cada leitor de marca, na mesma regua para o comando e a janela
   model.py              arquitetura do classificador, configuravel por ArchConfig
+  mesmo_lugar.py        quando duas caixas da pagina sao o mesmo diagrama; o mesmo corte da suite
   modelo_de_marcas.py   o modelo que diz qual marca a casa vazia tem, treinado so com marca sintetica
   net_correction.py     cliente da correcao remota de FEN (opcional, opt-in)
   ocr.py                os motores de OCR de faixa, atras de uma interface so
@@ -1217,6 +1240,7 @@ src/chess_diagram_ocr/
   pdf_to_pgn.py         varredura de PDF e exportacao PGN
   pgn_do_livro.py       o PGN que vem com o livro: leitura tolerante e o indice da arvore por lance e por posicao (S-585)
   placar.py             o placar do treino: por livro e por sessao, em tres baldes (S-541)
+  posicoes_do_livro.py  as posicoes salvas sem a suite ao alcance, guardadas ate a exportacao do livro
   processo_de_trabalho.py  o filho que rasteriza, le o CSV e detecta, porque o PyMuPDF e o Python seguram o GIL
   provenance.py         o registro de procedencia gravado ao lado de cada rotulo
   proveniencia.py       o sidecar .proveniencia.jsonl ao lado do PGN: retangulo, hash, confiancas, reparos e veredito por diagrama (A11)
@@ -1229,6 +1253,7 @@ src/chess_diagram_ocr/
   semantics.py          lado a jogar e direitos de roque
   side_survey.py        o levantamento do lado a jogar declarado nas legendas do acervo
   splits.py             divisao treino/validacao/teste estavel
+  suite_vizinha.py      poe a suite Caissa do checkout ao lado ao alcance da janela
   tablebase.py          tablebases Syzygy opcionais: resultado exato nos finais (S-538)
   taticas.py            o exercicio montado do acervo: FEN lida + solucao impressa (S-539)
   taticas_arquivo.py    os exercicios de tatica no disco, um arquivo por livro (S-539)
@@ -1373,7 +1398,7 @@ tanto o item entregue sem secao quanto a secao no arquivo errado fazem a suite f
 | S-585 a S-598 | [docs/ROADMAP_PDF_COM_PGN.md](docs/ROADMAP_PDF_COM_PGN.md) |
 | S-599 | [docs/PLANO_FAIXAS_REVERSAS.md](docs/PLANO_FAIXAS_REVERSAS.md) |
 | S-601 a S-668 | [docs/SPEC_MESA_DE_TEXTO.md](docs/SPEC_MESA_DE_TEXTO.md) |
-| S-700 a S-772 | [docs/SPEC_TEXTO_PRECISO.md](docs/SPEC_TEXTO_PRECISO.md) |
+| S-700 a S-773 | [docs/SPEC_TEXTO_PRECISO.md](docs/SPEC_TEXTO_PRECISO.md) |
 | S-800 a S-910 | [docs/SPEC_SOLIDEZ.md](docs/SPEC_SOLIDEZ.md) |
 
 A faixa da `ANALISE_DETECCAO` nao e contigua de proposito: **item de deteccao mora com os

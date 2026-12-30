@@ -29,7 +29,7 @@ con del era fue las les los más mis muy por que sin son sus una"""
 _FRANCES = """a à y au ce de du en et il je la le ma me ne on ou où sa se si un
 aux ces des est les mes mon nos ont par pas que qui ses son sur une"""
 
-_ALEMAO = """am an da du er es im in ja wo zu
+_ALEMAO = """am an da du er es für im in ja wo zu
 auf aus bei das dem den der des die ein hat ist mit nun oft sie und von vor war wie zum zur"""
 
 CURTAS = frozenset(p for grupo in (_INGLES, _PORTUGUES, _ESPANHOL, _FRANCES, _ALEMAO) for p in grupo.split())

@@ -171,20 +171,25 @@ import numpy as np
 
 from ..config import DEFAULT_DPI
 from ..fontes_de_xadrez import MIN_ROTULOS_DE_EIXO, ROTULO_DE_EIXO
+from . import a_redondo as _a_redondo
 from . import acento as _acento
 from . import admissao as _admissao
+from . import algarismo_descido as _algarismo_descido
 from . import arbitro as _arbitro
 from . import boxes as _boxes
 from . import caixa_alta as _caixa_alta
 from . import camada as _camada
 from . import camada_prosa as _camada_prosa
+from . import casa_baixa as _casa_baixa
 from . import colados as _colados
 from . import colunas as _colunas
 from . import confianca_palavra as _confianca_palavra
 from . import dicionario as _dicionario
 from . import empilhados as _empilhados
 from . import espacado as _espacado
+from . import eszett as _eszett
 from . import faixas as _faixas_mod
+from . import figurina_em_palavra as _figurina
 from . import fronteira as _fronteira
 from . import fusao as _fusao
 from . import gigantes as _gigantes
@@ -195,16 +200,23 @@ from . import ligadura as _ligadura
 from . import linhas as _linhas_mod
 from . import marca_fina as _marca_fina
 from . import moldura as _moldura
+from . import n_largo as _n_largo
 from . import negrito as _negrito
 from . import notacao as _notacao
 from . import numero as _numero
 from . import paragrafos as _paragrafos
+from . import pedaco_cortado as _pedaco_cortado
 from . import poeira as _poeira
 from . import quadros as _quadros
 from . import regioes as _regioes
+from . import s_oito as _s_oito
+from . import t_reto as _t_reto
 from . import tesseract as _tesseract
 from . import traco as _traco
 from . import traco_vertical as _traco_vertical
+from . import trema as _trema
+from . import vizinhas as _vizinhas
+from . import z_dois as _z_dois
 from .binarizacao import binarize
 from .colados import arbitro_de_confianca
 from .folha_da_camada import FolhaDaCamada, LivroDaCamada
@@ -344,6 +356,9 @@ class _Cru:
 
     confianca_em: tuple[tuple[int, int, float], ...] = ()
     """Quanto vale cada palavra. Ver `pagina.LinhaLida.confianca_em` (S-722)."""
+
+    letras: tuple[_boxes.Caixa, ...] = ()
+    """As caixas de caractere da linha, quando o glifo leu: dizem ao recorte o que é tinta dela (S-773)."""
 
 
 def _envolver(caixas: Sequence[Retangulo]) -> Retangulo:
@@ -492,7 +507,7 @@ def segmentar(
         _poeira.sem_poeira(_boxes.caixas_de_caractere(binaria, escala=escala)), escala=escala, binaria=binaria
     )
     # **E a serifa que o scan soltou do `s`** (`isL`, `wasL`), que está dentro do retângulo dele.
-    caixas = _boxes.unir_serifas(caixas, escala=escala)
+    caixas = _boxes.unir_serifas(caixas, escala=escala, binaria=binaria)
     if empilhados:
         # **`:`, `;` e `=` são dois contornos**, e sem isto o classificador nunca vê nenhum dos
         # três inteiro -- ele responde `.` duas vezes, corretamente. Ver `text/empilhados.py`.
@@ -667,15 +682,40 @@ def _pelo_lexico(classificacao: _Classificacao, linha: LinhaDoGlifo, lidos: Lido
     if classificacao.caixa_alta:
         lidos = _caixa_alta.coerente(lidos, probs, grupo, i2c, sem_nomes)  # `DEFEsA`, versalete (S-731)
     xh = _caixa_alta.x_height_da_linha([c.altura for c in grupo], [c for c, _ in lidos], escala=escala)
+    lidos = _traco_vertical.eles_colados(lidos, grupo, classificacao.binaria, xh=xh)  # `wiu`, `foUowing`
+    lidos = _pedaco_cortado.corrigir(lidos, grupo, classificacao.binaria, lexico, xh=xh)  # `Sdiwarz`, `dodi`, `SChwan`
+    # Antes de quem consulta o dicionário: `schwor2en` só vira `schwarzen` com o `z` no lugar.
+    lidos = _z_dois.corrigir(lidos, probs, grupo, i2c, lexico, xh=xh)  # `schwar2e`, `2um`
+    lidos = _s_oito.corrigir(lidos, probs, grupo, i2c, lexico, xh=xh)  # `8ich`, `h8t`, `8f3`
+    ler_pedacos = _pedacos_de(classificacao.cinza, classificacao.classificador)
+    lidos = _colados.par_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `nac6` por `nach`
+    lidos = _colados.algarismo_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `Kampf6`, `Schwaf2`
+    lidos = _t_reto.corrigir(lidos, grupo, classificacao.cinza, lexico, xh=xh)  # `haf` por `hat`, no `t` em cruz
+    lidos = _a_redondo.corrigir(lidos, grupo, classificacao.cinza, lexico, xh=xh)  # `ouf` por `auf`, no `a` de um andar
     lidos = _acento.corrigir(lidos, probs, grupo, i2c, lexico)  # `näo` (S-735)
-    lidos = _colados.por_lexico(  # `tums`, `acmal` (S-732)
-        lidos, grupo, classificacao.binaria, lexico, sem_nomes, _pedacos_de(classificacao.cinza, classificacao.classificador), xh=xh
+    # Depois do acento, que pula a palavra com caixa de duas letras: antes dele, `atuação` saía `atuaçäo`.
+    lidos = _colados.haste_colada(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `Bhck`, `smdy`, `agamst`
+    lidos = _colados.m_alto(lidos, grupo, classificacao.binaria, ler_pedacos, xh=xh)  # `me` por `the`, `omer` por `other`
+    lidos = _colados.acento_largo(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `niát` por `nicht`
+    # Antes da figurina, que pergunta ao dicionário pelo resto da palavra: `S♔waf2`.
+    lidos = _casa_baixa.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `dif8er`, `Schwaf2`
+    lidos = _figurina.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `s♔warz`, `♔is`
+    # Depois do `ch` e do `th`, que dão ao dicionário o resto da palavra: `Sáwan`, `Schwan`, `Schwarz`.
+    lidos = _n_largo.corrigir(lidos, grupo, classificacao.binaria, lexico, ler_pedacos, xh=xh)  # `Schwan`, `un` por `um`
+    lidos = _algarismo_descido.corrigir(  # `Krie8e`, `imp9rtant`
+        lidos, probs, grupo, i2c, classificacao.binaria, lexico, ler_pedacos, xh=xh
     )
+    lidos = _colados.por_lexico(lidos, grupo, classificacao.binaria, lexico, sem_nomes, ler_pedacos, xh=xh)  # `tums` (S-732)
     if lexico:
         # **Por último entre as correções da imagem**: as de geometria mudam a palavra que o dicionário vai julgar.
         lidos = _dicionario.corrigir(lidos, probs, grupo, i2c, lexico)
+    # Depois do dicionário, cuja lista em alemão perdeu os tremas: ele troca `über` por `ober`.
+    lidos = _trema.corrigir(lidos, probs, grupo, i2c, classificacao.binaria, classificacao.cinza, lexico, xh=xh)  # `Kõnig`, `K6nig`
+    lidos = _eszett.corrigir(lidos, grupo, lexico, xh=xh)  # `daB`, `läBt`: depois do trema, que a palavra precisa ter
     # Daqui em diante `probs` não casa mais com as caixas: duas delas podem virar uma.
     caixas, lidos = _ligadura.corrigir(lidos, grupo)  # `fi1rst` (S-733)
+    if lexico:
+        lidos = _traco_vertical.um_em_palavra(lidos, caixas, lexico, xh=xh)  # `p1ay`, `Mõg1idikeit`
     if classificacao.marca_fina:
         caixas, lidos = _marca_fina.aspas(lidos, caixas)  # `(tail`, `rook''` (S-734)
     lidos = _fronteira.corrigir(lidos, caixas, classificacao.binaria, lexico, sem_nomes, xh=xh)  # `ofthe` (S-732)
@@ -734,13 +774,14 @@ def _cru_do_grupo(
         # caractere por causa dele são duas coisas, e quem mede o ganho da troca com ela desligada não deve perder
         # o campo junto (S-236).
         italico=pendor,
+        letras=tuple(grupo),
     )
 
 
 def _pedacos_de(
     cinza: np.ndarray, classificador: object
 ) -> Callable[[Sequence[_boxes.Caixa]], list[list[tuple[str, float]]]]:
-    """Caixas -> os dois melhores `(caractere, probabilidade)` de cada uma, para `colados.por_lexico`."""
+    """Caixas -> os dois melhores `(caractere, probabilidade)` de cada uma, para quem corta uma caixa (`colados.por_lexico`, `haste_colada`)."""
 
     def ler(caixas: Sequence[_boxes.Caixa]) -> list[list[tuple[str, float]]]:
         recortes = [c.recortar(cinza) for c in caixas]
@@ -863,16 +904,18 @@ def linhas_do_glifo(
         )
         # **E o `i` colado pela serifa**, que o separador não vê (a caixa não é larga o bastante): o pingo solto
         # dentro dela aponta a haste, e o classificador confirma que o pedaço é `i`. Ver `colados.cortar_pelo_pingo`.
-        caixas = _colados.cortar_pelo_pingo(
-            binaria,
-            caixas,
-            escala=escala,
-            ler=lambda pedacos: classificador.classificar([c.recortar(cinza) for c in pedacos]),
-        )
+        # O pingo que já veio dentro da caixa (`in` lido `m`, `li` lido `h`) é de `cortar_pingo_engolido`.
+        for cortar in (_colados.cortar_pelo_pingo, _colados.cortar_pingo_engolido):
+            caixas = cortar(
+                binaria,
+                caixas,
+                escala=escala,
+                ler=lambda pedacos: classificador.classificar([c.recortar(cinza) for c in pedacos]),
+            )
 
     cruas: list[_Cru] = []
     for i_regiao, indice, desta in _tiras(caixas, regioes, escala=escala):
-        linhas = _poeira.aparar(partir_linhas_altas(quebrar_em_linhas(ordem_em_faixa(desta))))
+        linhas = _poeira.aparar(_vizinhas.sem_letra_de_margem(partir_linhas_altas(quebrar_em_linhas(ordem_em_faixa(desta)))))
         for grupo in descartar_fragmentos(linhas, escala=escala):
             cru = _cru_do_grupo(classificacao, grupo, coluna=indice, regiao=i_regiao)
             if cru is not None:
@@ -1767,15 +1810,16 @@ def _imagem_do_leitor(imagem: np.ndarray, dpi: int) -> np.ndarray:
     return cinza if faixas else imagem
 
 
-def _recorte_de_linha(imagem: np.ndarray, caixa: _boxes.Caixa, escala_px: float) -> np.ndarray:
-    """O recorte que o leitor de linha lê: a caixa do glifo, com 12% da altura de folga. O mesmo da régua."""
+def _recorte_de_linha(
+    imagem: np.ndarray, caixa: _boxes.Caixa, escala_px: float, letras: Sequence[_boxes.Caixa] = ()
+) -> np.ndarray:
+    """O recorte que o leitor de linha lê: a caixa do glifo, com 12% da altura de folga, sem a tinta das vizinhas (S-773)."""
     x0, y0, x1, y1 = (v * escala_px for v in _para_pontos(caixa, escala_px))
     folga = max(2, round((y1 - y0) * 0.12))
     altura, largura = imagem.shape[:2]
-    return imagem[
-        max(0, int(y0) - folga) : min(altura, math.ceil(y1) + folga),
-        max(0, int(x0) - folga) : min(largura, math.ceil(x1) + folga),
-    ]
+    topo, esquerda = max(0, int(y0) - folga), max(0, int(x0) - folga)
+    recorte = imagem[topo : min(altura, math.ceil(y1) + folga), esquerda : min(largura, math.ceil(x1) + folga)]
+    return _vizinhas.limpar(recorte, letras, origem=(esquerda, topo))
 
 
 _FIO_DE_COLUNA = _re.compile(r"[|¦│┃‖]+")
@@ -2353,7 +2397,7 @@ def _prosa_do_leitor_de_linha(lida: _LidaPeloGlifo, corpo: LeituraDoCorpo, opcoe
     do_leitor = _imagem_do_leitor(lida.imagem, opcoes.dpi)
     leitura = _lido_pelo_outro(
         opcoes.leitor(),
-        [_recorte_de_linha(do_leitor, c.caixa, opcoes.escala_px) for c in corpo.cruas],
+        [_recorte_de_linha(do_leitor, c.caixa, opcoes.escala_px, c.letras) for c in corpo.cruas],
         corpo.cruas,
         lingua=opcoes.lingua,
         dpi=opcoes.dpi,

@@ -273,9 +273,11 @@ def capitulo_do_estudo(
         elif tipo == estudo_paragrafos.DIAGRAMA:
             diagramas += 1
             nome = f"estudo_{indice:03d}_diagrama_{paragrafo.numero:02d}.svg"
-            alt = diagrama_svg.descricao_da_posicao(paragrafo.fen, marca=f"Diagrama {paragrafo.numero}")
+            alt = diagrama_svg.descricao_da_posicao(
+                paragrafo.fen, marca=f"Diagrama {paragrafo.numero}", setas=paragrafo.setas
+            )
             imagens[nome] = diagrama_svg.svg_da_posicao(
-                paragrafo.fen, virado=paragrafo.virado, largura_em=largura_em, titulo=alt
+                paragrafo.fen, virado=paragrafo.virado, largura_em=largura_em, titulo=alt, setas=paragrafo.setas
             ).encode("utf-8")
             partes.append(_figura(nome, alt, legenda=f"FEN: {paragrafo.fen}" if com_fen else ""))
         elif tipo == estudo_paragrafos.COMENTARIO_DO_ESTUDO:

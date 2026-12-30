@@ -62,6 +62,8 @@ class Opiniao:
     """`{"c6": "bolinha-branca"}`: o que aparece em fantasma no tabuleiro."""
     discordancias: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)
     """`casa -> (detector, modelo)`, com `None` onde o leitor não viu marca."""
+    tracos: tuple[mc.Traco, ...] = ()
+    """As setas, retas e molduras de `detector_de_tracos.py`. O modelo é por casa e não opina sobre elas."""
     com_modelo: bool = False
     """Se o modelo de marcas leu este recorte. Sem ele, a sugestão é só a do detector, como antes dele."""
 

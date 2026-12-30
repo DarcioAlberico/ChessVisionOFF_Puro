@@ -421,14 +421,13 @@ class MigracaoTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def test_as_56_horas_de_varredura_nao_sao_jogadas_fora(self) -> None:
-        """Descartar o JSON custaria uma varredura de ~56 min por acervo, e nada mudou nele:
-        a resposta é a mesma, o lugar é que é outro."""
+    def test_o_json_entra_guardado_e_nao_responde(self) -> None:
+        """O JSON saiu de uso em 2026-08-18, um dia antes de o leitor aprender a ler a partida com
+        variantes: todo ele é resposta do leitor velho, e o "a base não conhece" dele não vale."""
         self._json()
         with open_store(self.sqlite, database=self.base) as cache:
-            self.assertEqual(cache.get(UMA).count, 3)
-            self.assertEqual(cache.get(UMA).games[0].headers["White"], "Anderssen")
-            self.assertEqual(cache.missing({AUSENTE}), set(), "e o 'a base não conhece' também")
+            self.assertEqual(cache.guardadas, 2)
+            self.assertEqual(cache.missing({UMA, AUSENTE}), {UMA, AUSENTE})
 
     def test_o_json_migrado_sai_do_caminho(self) -> None:
         """Depois da migração não há dois caminhos de leitura vivos -- e o arquivo continua no
@@ -444,7 +443,7 @@ class MigracaoTests(unittest.TestCase):
         open_store(self.sqlite, database=self.base).close()
         self._json()  # alguem restaurou um backup
         with open_store(self.sqlite, database=self.base) as cache:
-            self.assertEqual(len(cache), 2)
+            self.assertEqual(cache.guardadas, 2)
         self.assertTrue(self.json.exists(), "e ele fica onde está, sem ser lido")
 
     def test_o_json_de_outra_base_nao_entra(self) -> None:
@@ -581,7 +580,7 @@ class PassadaDescartadaTests(unittest.TestCase):
 
 
 class CacheQueNaoSeApagaTests(unittest.TestCase):
-    """**O incidente de 2026-10-18** (S-806): ~9.810 linhas, ~56 minutos de varredura, apagadas.
+    """Abrir o cache não apaga linha (S-806).
 
     `open_store` esvaziava a tabela sempre que a lista de bases de agora não batia com a gravada.
     Quem chegava lá sem querer: um `--census --database X`, que diz "não abre a base"; um `--all`
@@ -716,23 +715,126 @@ class CacheVersaoUmTests(unittest.TestCase):
             conexao.executemany("INSERT INTO positions VALUES (?, ?, ?)", [(UMA, 1, jogos), (AUSENTE, 0, "[]")])
             conexao.commit()
 
-    def test_o_leitor_responde_sobre_o_arquivo_antigo_sem_grava_lo(self) -> None:
+    def test_quem_so_le_o_arquivo_antigo_nao_o_grava(self) -> None:
         antes = self.cache.read_bytes()
         with open_store(self.cache, database=self.base, somente_leitura=True) as loja:
-            self.assertEqual(loja.get(UMA).count, 1)
-            self.assertEqual(loja.missing({UMA, AUSENTE, OUTRA}), {OUTRA})
+            self.assertEqual((loja.guardadas, loja.de_outro_leitor), (2, 2))
+            self.assertEqual(loja.missing({UMA, AUSENTE, OUTRA}), {UMA, AUSENTE, OUTRA})
         self.assertEqual(self.cache.read_bytes(), antes)
 
     def test_a_abertura_para_gravar_migra_sem_perder_linha(self) -> None:
         with open_store(self.cache, database=self.base) as loja:
-            self.assertEqual(len(loja), 2)
-            self.assertEqual(loja.get(UMA).games[0].headers["White"], "Anderssen")
+            self.assertEqual((loja.guardadas, loja.de_outro_leitor), (2, 2))
         outra = self.raiz / "outra.pgn"
         outra.write_text("x", encoding="utf-8")
         with open_store(self.cache, database=outra) as loja:
-            self.assertEqual(len(loja), 0)
+            self.assertEqual(loja.de_outro_leitor, 0, "as linhas migradas são da outra base")
         with open_store(self.cache, database=self.base) as loja:
-            self.assertEqual(len(loja), 2, "a outra base não apagou as linhas migradas")
+            self.assertEqual(loja.de_outro_leitor, 2, "a outra base não apagou as linhas migradas")
+
+
+class LeitorNoCacheTests(unittest.TestCase):
+    """A impressão diz qual base respondeu, e não com que leitor -- e o leitor também muda a resposta.
+
+    **O caso medido (2026-12-24).** Até 2026-08-19 a partida com variantes entre parênteses era lida
+    errado e não casava com posição nenhuma. O conserto entrou, e quatro meses depois os caches do
+    dono ainda diziam "a base não conhece" sobre 136 posições que ela conhece: pergunta respondida
+    não volta ao alvo, e nada no arquivo dizia que quem respondeu foi o leitor velho.
+    """
+
+    def setUp(self) -> None:
+        self.pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(self.pasta.cleanup)
+        self.raiz = Path(self.pasta.name)
+        self.base = self.raiz / "base.pgn"
+        self.base.write_text(
+            '[Event "Karlsbad"]\n[White "Alekhine"]\n[Black "Tartakower"]\n\n1. e4 (1. d4 d5 2. c4) 1... e5 2. f4 *\n',
+            encoding="utf-8",
+        )
+        self.cache = self.raiz / "cache.sqlite"
+        tabuleiro = chess.Board()
+        for lance in ("e4", "e5", "f4"):
+            tabuleiro.push_san(lance)
+        self.alvo = tabuleiro.board_fen()
+
+    def _cache_da_versao_dois(self) -> None:
+        """O arquivo como a S-806 o gravava, com o "a base não conhece" do leitor velho."""
+        impressao = f"base.pgn:{self.base.stat().st_size}"
+        with closing(sqlite3.connect(self.cache)) as conexao:
+            conexao.execute(
+                "CREATE TABLE positions (impressao TEXT NOT NULL, placement TEXT NOT NULL, count INTEGER NOT NULL, "
+                "games TEXT NOT NULL, PRIMARY KEY (impressao, placement)) WITHOUT ROWID"
+            )
+            conexao.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            conexao.execute("INSERT INTO meta VALUES ('version', '2')")
+            conexao.executemany("INSERT INTO positions VALUES (?, ?, 0, '[]')", [(impressao, self.alvo), (impressao, AUSENTE)])
+            conexao.commit()
+
+    def _pergunta(self) -> tuple[PositionIndex, str]:
+        import argparse
+
+        args = argparse.Namespace(cache=self.cache, no_cache=False, workers=1, database=[self.base])
+        with redirect_stdout(io.StringIO()) as saida:
+            return _positions_index([self.base], {self.alvo}, args), saida.getvalue()
+
+    def test_a_resposta_do_leitor_velho_e_perguntada_de_novo(self) -> None:
+        self._cache_da_versao_dois()
+        resposta, saida = self._pergunta()
+        self.assertEqual(resposta.counts.get(self.alvo), 1, "a partida está na base, e o leitor de hoje a acha")
+        self.assertIn("2 posição(ões) de uma versão anterior da leitura", saida)
+        with open_store(self.cache, database=self.base) as loja:
+            self.assertEqual((len(loja), loja.guardadas), (1, 2), "a resposta nova entra no lugar da velha")
+
+    def test_mudar_a_versao_do_leitor_devolve_tudo_ao_alvo(self) -> None:
+        with open_store(self.cache, database=self.base) as loja:
+            loja.update(indice(**{UMA: [partida("Anderssen")]}), {UMA, AUSENTE})
+        with mock.patch.object(games_cache, "VERSAO_DO_LEITOR", games_cache.VERSAO_DO_LEITOR + 1):
+            with open_store(self.cache, database=self.base) as loja:
+                self.assertEqual((len(loja), loja.answered, loja.get(UMA).count), (0, 0, 0))
+                self.assertEqual(loja.missing({UMA, AUSENTE}), {UMA, AUSENTE})
+                self.assertEqual((loja.answered_of({UMA}), loja.to_index().counts, loja.to_index({UMA}).counts), (0, {}, {}))
+                loja.update(indice(), {UMA})
+                self.assertEqual((len(loja), loja.guardadas), (1, 2))
+
+    def test_quem_so_le_a_versao_dois_nao_a_grava(self) -> None:
+        self._cache_da_versao_dois()
+        antes = self.cache.read_bytes()
+        with open_store(self.cache, database=self.base, somente_leitura=True) as loja:
+            self.assertEqual((len(loja), loja.de_outro_leitor, loja.guardadas), (0, 2, 2))
+        self.assertEqual(self.cache.read_bytes(), antes)
+
+    def test_um_programa_anterior_grava_sem_dizer_o_leitor(self) -> None:
+        """Um `.exe` ou um ramo da S-806 abre o arquivo novo e grava com as quatro colunas dele: a
+        linha entra como leitor desconhecido, e não como resposta do leitor de hoje."""
+        with open_store(self.cache, database=self.base) as loja:
+            loja.update(indice(), {UMA})
+        with closing(sqlite3.connect(self.cache)) as conexao:
+            conexao.execute(
+                "INSERT OR REPLACE INTO positions (impressao, placement, count, games) VALUES (?, ?, 0, '[]')",
+                (f"base.pgn:{self.base.stat().st_size}", UMA),
+            )
+            conexao.commit()
+        with open_store(self.cache, database=self.base) as loja:
+            self.assertEqual((loja.missing({UMA}), loja.guardadas), ({UMA}, 1))
+
+    def test_limpar_leva_tambem_a_resposta_do_leitor_velho(self) -> None:
+        """A de outra base pode voltar a valer; a do leitor velho, não."""
+        self._cache_da_versao_dois()
+        with open_store(self.cache, database=self.base) as loja:
+            loja.update(indice(), {self.alvo})
+            self.assertEqual((loja.limpar(), loja.guardadas), (1, 1))
+
+    def test_o_aviso_da_janela_diz_por_que_a_resposta_nao_vale(self) -> None:
+        from chess_diagram_ocr.ui.escolha_de_bases import cache_note
+
+        self._cache_da_versao_dois()
+        so_velhas = cache_note([self.base], store_path=self.cache)
+        self.assertIn("2 posição(ões) deste conjunto foram respondidas por uma versão anterior da leitura", so_velhas)
+        self.assertNotIn("outro conjunto", so_velhas)
+        self._pergunta()
+        misturadas = cache_note([self.base], store_path=self.cache)
+        self.assertIn("1 posição(ões) já respondidas continuam valendo", misturadas)
+        self.assertIn("1 posição(ões) deste conjunto foram respondidas por uma versão anterior", misturadas)
 
 
 if __name__ == "__main__":  # pragma: no cover

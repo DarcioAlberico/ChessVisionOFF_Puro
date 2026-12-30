@@ -177,6 +177,7 @@ source = { editable = "." }
 dependencies = [
     { name = "chess" },
     { name = "djvu-rs" },
+    { name = "fonttools" },
     { name = "numpy" },
     { name = "opencv-python" },
     { name = "pillow" },
@@ -225,6 +226,7 @@ requires-dist = [
     { name = "chess", specifier = ">=1.11" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.6" },
     { name = "djvu-rs", specifier = ">=0.43,<0.44" },
+    { name = "fonttools", specifier = ">=4.50" },
     { name = "matplotlib", marker = "extra == 'second-opinion'", specifier = ">=3.8" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.11" },
     { name = "numpy", specifier = ">=1.26.0" },

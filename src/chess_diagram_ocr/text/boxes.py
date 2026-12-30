@@ -424,11 +424,30 @@ FRAGMENTO_MAXIMO = 0.6
 """Lado máximo do pedaço, em alturas de letra. O maior visto tem 0,52: o bojo do `a` no Kmoch."""
 
 PE_DA_LETRA = 0.1
-"""A que distância do pé da letra o pedaço termina, em alturas de letra."""
+"""A que distância do pé (ou do topo) da letra o pedaço termina, em alturas de letra."""
+
+SERIFA_DE_CIMA = True
+"""A reversão da metade de cima de `unir_serifas`, e da folga na borda do retângulo."""
+
+LARGURA_DA_SERIFA_DE_CIMA = 0.9
+"""Largura máxima da letra que recebe o pedaço do topo, em alturas de letra. O `s`, o `c` e o `e` vão a 0,86 (um `e`
+do Kmoch a 0,93); de 0,94 a 3,7 a caixa é mais de uma letra colada, e o pedaço é o pingo do `i` (`Partie`, `White`).
+Sobram os pares colados estreitos, `li`, `ti` e `fi` (5 em 126 folhas): a altura não os separa das letras certas do Kmoch
+e do *Kemeri*, que vão a 1,08."""
 
 
-def unir_serifas(caixas: list[Caixa], *, escala: int) -> list[Caixa]:
-    """Devolve à letra baixa o pedaço do pé esquerdo que o scan soltou dela.
+PINGO_DO_PAR_COLADO = True
+"""A reversão de `_e_pingo_de_par_colado`."""
+
+INICIO_DO_PINGO = 0.6
+"""Onde o pingo do par colado começa, em larguras da caixa: 0,62 a 0,75 nele; a serifa do `s` de haste longa, até 0,54."""
+
+HASTE_SOB_O_PINGO = 0.68
+"""Tinta seguida numa coluna sob o pedaço, em alturas da caixa: 0,71 a 0,81 no par colado; no `s`, até 0,67."""
+
+
+def unir_serifas(caixas: list[Caixa], *, escala: int, binaria: np.ndarray | None = None) -> list[Caixa]:
+    """Devolve à letra baixa o pedaço do pé esquerdo, ou do topo direito, que o scan soltou dela.
 
     **O pedaço está dentro do retângulo da própria letra** (2026-12-19). No `Excelling at Chess Calculation` a
     serifa de baixo do `s` é um contorno à parte, e saía como letra: `isL`, `wasL`, `firsLt`, `posLition`. Em 132
@@ -437,31 +456,83 @@ def unir_serifas(caixas: list[Caixa], *, escala: int) -> list[Caixa]:
     **O lado decide, e não a distância.** Os 218 da metade esquerda são serifa do `s` e bojo do `a`; entre os da
     direita há ponto final de verdade, que o braço do `r` e do `w` cobre (`orr.`, `draw.`), e a distância à tinta
     não os separa dos outros. Pontuação vem depois da letra, e por isso a da esquerda não pode ser.
+
+    **No topo o lado é o direito** (2026-12-25): a serifa de cima do `s` e a bola do `c` saíam como `1` (`s1hould`,
+    `pos1ition`, `onc1e`). O pedaço começa na altura do topo da letra baixa, a -0,05 a 0,00 dela em *Excelling* e
+    *Silman*, e ali não há pontuação que o retângulo cubra: o ponto fica no pé, e o pingo e o apóstrofo, acima.
+
+    **Menos o pingo do par colado e estreito** (`ti`, `li`), que cai no mesmo lugar: a `binaria` mostra a haste do `i`
+    debaixo dele. Sem ela a união segue só pela geometria.
+
+    A borda tem a folga de `PE_DA_LETRA`: a bola do `c` passa 1 px à direita dele, e o pé do `s`, 1 a 2 px à esquerda.
     """
     if not SERIFA_SOLTA or not caixas or escala <= 0:
         return caixas
     altura = altura_de_letra(caixas, escala=escala)
     curta = FRAGMENTO_MAXIMO * altura
+    folga = PE_DA_LETRA * altura
     letras = sorted(
         (i for i, c in enumerate(caixas) if curta < c.altura <= BASE_BAIXA * altura), key=lambda i: caixas[i].y2
     )
     fins = [caixas[i].y2 for i in letras]
+    maior = BASE_BAIXA * altura
     uniao: dict[int, Caixa] = {}
     absorvidas: set[int] = set()
     for indice, pedaco in enumerate(caixas):
         if pedaco.altura > curta or pedaco.largura > curta:
             continue
-        # 1 px de folga embaixo: a serifa solta desce um pixel abaixo do resto da letra.
-        perto = letras[bisect_left(fins, pedaco.y2 - 1) : bisect_right(fins, pedaco.y2 + PE_DA_LETRA * altura)]
-        for dona in perto:
+        # O pé fica a uma folga do pé da letra; o topo, a até uma letra dele.
+        for dona in letras[bisect_left(fins, pedaco.y2 - max(1.0, folga)) : bisect_right(fins, pedaco.y2 + maior)]:
             letra = caixas[dona]
-            dentro = letra.x1 <= pedaco.x1 and pedaco.x2 <= letra.x2 and letra.y1 <= pedaco.y1
-            if dentro and pedaco.x1 + pedaco.x2 < letra.x1 + letra.x2:
+            if _e_pe_esquerdo(letra, pedaco, folga) or (
+                SERIFA_DE_CIMA
+                and _e_topo_direito(letra, pedaco, altura)
+                and not _e_pingo_de_par_colado(letra, pedaco, binaria)
+            ):
                 atual = uniao.get(dona, letra)
-                uniao[dona] = Caixa(atual.x1, atual.y1, atual.x2, max(atual.y2, pedaco.y2))
+                uniao[dona] = Caixa(
+                    min(atual.x1, pedaco.x1),
+                    min(atual.y1, pedaco.y1),
+                    max(atual.x2, pedaco.x2),
+                    max(atual.y2, pedaco.y2),
+                )
                 absorvidas.add(indice)
                 break
     return [uniao.get(i, c) for i, c in enumerate(caixas) if i not in absorvidas]
+
+
+def _e_pe_esquerdo(letra: Caixa, pedaco: Caixa, folga: float) -> bool:
+    # 1 px de folga embaixo, no mínimo: a serifa solta desce um pixel abaixo do resto da letra.
+    borda, baixo = (folga, max(1.0, folga)) if SERIFA_DE_CIMA else (0.0, 1.0)
+    return (
+        letra.x1 - borda <= pedaco.x1
+        and pedaco.x2 <= letra.x2
+        and letra.y1 <= pedaco.y1
+        and -baixo <= letra.y2 - pedaco.y2 <= folga
+        and pedaco.x1 + pedaco.x2 < letra.x1 + letra.x2
+    )
+
+
+def _e_topo_direito(letra: Caixa, pedaco: Caixa, altura: float) -> bool:
+    folga = PE_DA_LETRA * altura
+    return (
+        letra.largura <= LARGURA_DA_SERIFA_DE_CIMA * altura
+        and abs(pedaco.y1 - letra.y1) <= max(1.0, folga)
+        and pedaco.x2 <= letra.x2 + folga
+        and pedaco.x1 + pedaco.x2 > letra.x1 + letra.x2
+    )
+
+
+def _e_pingo_de_par_colado(letra: Caixa, pedaco: Caixa, binaria: np.ndarray | None) -> bool:
+    """`ti` e `li` colados: o pedaço está no fim da caixa, e sob ele desce a haste do `i` (2026-12-25)."""
+    if not PINGO_DO_PAR_COLADO or binaria is None or pedaco.x1 - letra.x1 < INICIO_DO_PINGO * letra.largura:
+        return False
+    sob = binaria[pedaco.y2 : letra.y2, pedaco.x1 : min(pedaco.x2, letra.x2)] > 0
+    seguida = maior = np.zeros(sob.shape[1], dtype=int)
+    for linha in sob:
+        seguida = (seguida + 1) * linha
+        maior = np.maximum(maior, seguida)
+    return bool(maior.max(initial=0) >= HASTE_SOB_O_PINGO * letra.altura)
 
 
 def excluir_diagramas(
@@ -496,10 +567,15 @@ __all__ = [
     "CAIXA_CURTA",
     "FRACAO_MAXIMA_DE_CARACTERE",
     "FRAGMENTO_MAXIMO",
+    "HASTE_SOB_O_PINGO",
+    "INICIO_DO_PINGO",
+    "LARGURA_DA_SERIFA_DE_CIMA",
     "MARGEM_DIAGRAMA",
     "MIN_AREA_GLIFO",
     "PE_DA_LETRA",
+    "PINGO_DO_PAR_COLADO",
     "PROPORCAO_MAXIMA",
+    "SERIFA_DE_CIMA",
     "SERIFA_SOLTA",
     "SOBREPOSICAO_MINIMA",
     "VAO_MAXIMO_DO_PINGO",

@@ -38,8 +38,8 @@ from chess_diagram_ocr.ui.desenho_do_tabuleiro import (
     LARGURA_DA_SETA,
     LARGURA_DO_CIRCULO,
     PAPEL_DE_SETA,
-    PONTA_DA_SETA,
     BoardGeometry,
+    contorno_da_seta,
 )
 from chess_diagram_ocr.ui.sala_declarada import cor_de_seta_por_modificador
 
@@ -296,33 +296,17 @@ class TabuleiroDeJogo(TabuleiroQt):
         papel = COR_DA_SETA.get(cor, tokens.SETA_VERDE)
         tinta = QColor(tema.cor_atual(papel))
         de, para = self._centro(geo, origem), self._centro(geo, destino)
-        vetor = QPointF(para.x() - de.x(), para.y() - de.y())
-        comprimento = (vetor.x() ** 2 + vetor.y() ** 2) ** 0.5
-        if comprimento <= 0:  # pragma: no cover - quem chama separa a casa marcada
+        # A conta é de `ui/desenho_do_tabuleiro.py` (S-510): o SVG e o PNG do estudo usam a mesma.
+        seta = contorno_da_seta((de.x(), de.y()), (para.x(), para.y()), geo.cell)
+        if seta is None:  # pragma: no cover - quem chama separa a casa marcada
             return
-        unidade = QPointF(vetor.x() / comprimento, vetor.y() / comprimento)
-        # As duas medidas saem de `ui/desenho_do_tabuleiro.py` (S-510): eram `0.34` e `0.14`
-        # cravados aqui, ao lado de `LARGURA_DA_SETA = 0.16` declarada lá e nunca chamada.
-        ponta = geo.cell * PONTA_DA_SETA
-        # A haste para **antes** da ponta, senão a linha aparece através dela quando a cor é
-        # translúcida -- e as quatro do `[%cal]` são.
-        fim = QPointF(para.x() - unidade.x() * ponta, para.y() - unidade.y() * ponta)
 
         caneta = QPen(tinta)
         caneta.setWidthF(max(2.0, geo.cell * LARGURA_DA_SETA))
         caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
         pintor.setPen(caneta)
-        pintor.drawLine(de, fim)
+        pintor.drawLine(de, QPointF(*seta.fim))
 
-        lado = QPointF(-unidade.y(), unidade.x())
         pintor.setPen(Qt.PenStyle.NoPen)
         pintor.setBrush(tinta)
-        pintor.drawPolygon(
-            QPolygonF(
-                [
-                    para,
-                    QPointF(fim.x() + lado.x() * ponta * 0.55, fim.y() + lado.y() * ponta * 0.55),
-                    QPointF(fim.x() - lado.x() * ponta * 0.55, fim.y() - lado.y() * ponta * 0.55),
-                ]
-            )
-        )
+        pintor.drawPolygon(QPolygonF([QPointF(*ponto) for ponto in seta.ponta]))

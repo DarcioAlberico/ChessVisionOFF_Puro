@@ -30,7 +30,7 @@ diagnóstico, as metas com os portões, as decisões do dono e a ordem dos itens
 > | S-585 a S-598 | [ROADMAP_PDF_COM_PGN.md](ROADMAP_PDF_COM_PGN.md) |
 > | S-599 | [PLANO_FAIXAS_REVERSAS.md](PLANO_FAIXAS_REVERSAS.md) |
 > | S-601 a S-668 | [SPEC_MESA_DE_TEXTO.md](SPEC_MESA_DE_TEXTO.md) |
-> | S-700 a S-772 | [SPEC_TEXTO_PRECISO.md](SPEC_TEXTO_PRECISO.md) |
+> | S-700 a S-773 | [SPEC_TEXTO_PRECISO.md](SPEC_TEXTO_PRECISO.md) |
 > | S-800 a S-910 | [SPEC_SOLIDEZ.md](SPEC_SOLIDEZ.md) |
 
 Cada item traz o problema (com número quando há), a decisão, onde mora, e o **critério de aceite**,
@@ -1787,7 +1787,7 @@ n-gramas moram só em `docs/metrics/texto_escada_2026-11-06/ngramas.py`.
 | 0d | n-gramas, margem de 1 nat | **medido aqui, e recusado** | +0,042 [−0,008; +0,113] | +0,084 [−0,046; +0,174] | sem número |
 | 1 | `tessdata_best` (S-741) | **pulado por recuo** (D2) | | | |
 | 2 | ajuste fino do Tesseract (S-746) | **pulado por recuo** (D2, D7) | | | |
-| 3 | PP-OCR latino em ONNX | **pulado por recuo** (D7) | | | |
+| 3 | PP-OCR latino em ONNX | **medido e recusado** em 2026-12-26, ver a S-773 | | | |
 
 **A medição dos n-gramas.** Trigramas de caractere por língua, contados nos tipos de `lexico.da_lingua`. Só palavra de letras, de 3 letras ou mais, fora do léxico, troca pela alternativa de confiança ≥ 5%, até duas posições, cujo trigrama ganha pela margem.
 Mesmas caixas do glifo e mesmo placar, pela porta `registrar_motor` da bancada, nas 27 folhas do ouro-dev e nas 30 da prata. O par é contra a primeira escolha do próprio hOCR.
@@ -2042,3 +2042,43 @@ glifo, porque o G102 não passou no ouro-teste.
 **Decisão.** A skill `ocr-texto-preciso` e a memória do projeto citam o relatório dos portões e não contradizem o roadmap. Moram fora do repositório, então a guarda é a leitura.
 
 **O que ficou para a próxima rodada.** A escolha do plano B (seção 3 do roadmap), e leiaute medido em livro que o teste não viu: o teste foi lido, e não serve mais para decidir ajuste.
+
+## S-773 · O recorte da linha sem a letra da margem e sem as linhas vizinhas ✅ implementada (2026-12-26)
+
+### Problema
+
+Num scan, o Tesseract respondia nada, ou lixo, a linhas bem impressas, e lia certo as mesmas linhas quando recebia a folha inteira. O recorte explicava:
+
+- o nome do jogador impresso **de lado, na margem**, entra letra a letra nas linhas que passam ao lado. Cada letra tem o dobro da altura do texto, a caixa da linha estica até ela, e o recorte leva metade
+  da linha de cima e metade da de baixo;
+- no scan torto, a caixa certa também corta o pé e a cabeça das vizinhas.
+
+A cor da margem branca que `_tiff_de` põe em volta foi a primeira suspeita, e **não era**: com a cor do papel o erro não se mexe.
+
+### Solução
+
+`text/vizinhas.py`, com a reversão em `LIMPAR_VIZINHAS`:
+
+- **`sem_letra_de_margem`**, na linha já formada e antes de `aparar`: sai a ponta de até três caixas a mais de 1,5 altura mediana do texto e que passa 0,35 do topo ou do fundo dele, **se ela se repete na mesma
+  coluna em três linhas ou mais**. O número grande do capítulo aparece uma vez, e fica.
+- **`limpar`**, no recorte: a tinta que encosta na borda de cima ou na de baixo, sem caixa da linha e com o centro fora da faixa do texto, vira papel. A primeira versão não olhava a faixa, e apagou o `p` e o
+  `g` de `provoking`, que o glifo não tinha visto.
+
+`_Cru.letras` leva as caixas de caractere da linha até o recorte.
+
+### Critério de aceite
+
+`tests/test_text_vizinhas.py`. Em [metrics/texto_vizinhas_20261226.json](metrics/texto_vizinhas_20261226.json), `motor="fusao"`, prosa:
+
+| | antes | depois |
+|---|---:|---:|
+| prata, 30 folhas, CER sem ordem | 2,06% | **1,30%**, diferença −0,75 p.p. [−1,73; −0,04] |
+| ouro-dev, 63 folhas, CER de prosa da régua | 0,177% | 0,177% |
+
+Nenhuma folha da prata piora em prosa. No ouro-dev mudam três linhas, e a notação vai de 8,75% a 8,77%.
+
+**CER sem ordem** porque a camada da prata escreve linhas fora da ordem em alguns livros, e a régua normal cobra isso do leitor que as põe em ordem: no livro holandês dava 30 a 46% de erro numa folha lida quase
+toda certa. Por ela, o degrau 3 da S-745 (PP-OCRv6 no lugar do Tesseract) vale −0,23 p.p. [−0,48; +0,02] depois deste conserto, contra −0,92 [−2,01; −0,04] antes.
+
+**Decisão do dono, 2026-12-26: o PP-OCRv6 fica de fora.** O que sobra nos scans cabe na margem de erro, no ouro-dev não há ganho de prosa (0,196% contra 0,177%), e ele somaria uns 60 MB ao instalador. Reabre
+com número novo: um conjunto de scans maior, em que o intervalo da diferença não passe pelo zero.

@@ -15,6 +15,9 @@ from ambiente_de_teste import pasta_temporaria
 from chess_diagram_ocr.text import caderno, caderno_na_suite, rico
 from chess_diagram_ocr.text.pagina import BlocoDeDiagrama, BlocoDeTexto, Coluna, LinhaLida, PaginaInvalida, PaginaLida
 
+ESQUERDA, DIREITA = (54.7, 89.7, 213.7, 249.1), (231.4, 89.3, 388.5, 246.8)
+"""Os dois diagramas do alto da página 23 do Caldeira, como este programa os acha."""
+
 
 def _pagina(livro: str, folha: int, texto: str) -> PaginaLida:
     bloco = BlocoDeTexto.de_linhas([LinhaLida(texto, (0.0, 0.0, 100.0, 9.0), 0.5, "glifo")])  # type: ignore[arg-type]
@@ -64,6 +67,13 @@ class ParagrafosTests(unittest.TestCase):
         primeiro, segundo = (p for p in caderno_na_suite.paragrafos_da_folha(doc) if p["kind"] == "diagram")
         self.assertEqual(primeiro["marks"], {"c6": "bolinha-branca", "d4": "x"})
         self.assertNotIn("marks", segundo, "diagrama sem marca sai como saía antes delas")
+
+    def test_o_lugar_na_pagina_vai_com_o_diagrama_e_a_caixa_zerada_nao(self) -> None:
+        blocos = (BlocoDeDiagrama(indice=0, bbox=ESQUERDA), BlocoDeDiagrama(indice=1))
+        doc = rico.de_pagina(PaginaLida(documento="livro.pdf", pagina=0, colunas=(Coluna(indice=0, blocos=blocos),)))
+        primeiro, segundo = (p for p in caderno_na_suite.paragrafos_da_folha(doc) if p["kind"] == "diagram")
+        self.assertEqual(primeiro["rect"], list(ESQUERDA))
+        self.assertNotIn("rect", segundo)
 
     def test_o_branco_das_pontas_do_paragrafo_sai(self) -> None:
         (paragrafo,) = caderno_na_suite.paragrafos_da_folha(_doc(_c("  meio  ")))
@@ -165,6 +175,17 @@ class FolhaDaSuiteTests(unittest.TestCase):
             BlocoDeDiagrama(indice=0, bbox=(10.0, 10.0, 90.0, 90.0)),)),))
         volta = caderno_na_suite.folha_da_suite(_da_suite(0, {"kind": "diagram", "fen": FEN}), origem=origem)
         self.assertIs(volta.origem, origem, "a miniatura continua recortada da página")
+
+    def test_a_marca_volta_ao_diagrama_do_mesmo_lugar_e_nao_ao_da_mesma_ordem(self) -> None:
+        blocos = (BlocoDeDiagrama(indice=0, bbox=ESQUERDA), BlocoDeDiagrama(indice=1, bbox=DIREITA))
+        origem = PaginaLida(documento="livro.pdf", pagina=3, colunas=(Coluna(indice=0, blocos=blocos),))
+        direita = {"kind": "diagram", "fen": "", "rect": [232.4, 90.4, 388.5, 246.5]}
+        esquerda = {"kind": "diagram", "fen": "", "rect": [55.7, 90.8, 213.8, 248.9]}
+        doc = caderno_na_suite.folha_da_suite(_da_suite(3, direita, esquerda), origem=origem)
+        self.assertEqual([c.bloco for c in doc.corridas if c.e_diagrama], [1, 0])
+        sem_lugar = {"kind": "diagram", "fen": ""}
+        doc = caderno_na_suite.folha_da_suite(_da_suite(3, sem_lugar, esquerda), origem=origem)
+        self.assertEqual([c.bloco for c in doc.corridas if c.e_diagrama], [1, 0], "a que não diz fica com o que sobra")
 
     def test_formato_desconhecido_e_recusado(self) -> None:
         with self.assertRaises(ValueError):
@@ -270,6 +291,18 @@ class MarcasNoBlocoTests(unittest.TestCase):
         self.assertNotIn("marcas", str(sem.para_json()))
         com = sem.com_marcas([{"c6": "x", "a1": "estrela-preta"}])
         self.assertEqual(PaginaLida.de_json(com.para_json()).diagramas[0].marcas, (("a1", "estrela-preta"), ("c6", "x")))
+
+    def test_o_traco_sobrevive_ao_arquivo_e_o_invalido_recusa(self) -> None:
+        sem = self._pagina()
+        self.assertNotIn("tracos", str(sem.para_json()))
+        com = sem.com_anotacao(0, {}, [("seta", 5.0, 4.0, 7.0, 2.0)])
+        dados = com.para_json()
+        self.assertEqual(PaginaLida.de_json(dados), com)
+        self.assertIs(com.com_anotacao(0, {}, [("seta", 5.0, 4.0, 7.0, 2.0)]), com)
+        for ruim in ("seta", [["seta", 0.0, 0.0, 1.0]], [["seta", 0.0, 0.0, 9.0, 1.0]], [["", 0.0, 0.0, 1.0, 1.0]]):
+            dados["colunas"][0]["blocos"][0]["tracos"] = ruim
+            with self.subTest(ruim=ruim), self.assertRaises(PaginaInvalida):
+                PaginaLida.de_json(dados)
 
     def test_marca_em_casa_invalida_recusa(self) -> None:
         dados = self._pagina().com_marcas([{"c6": "x"}]).para_json()

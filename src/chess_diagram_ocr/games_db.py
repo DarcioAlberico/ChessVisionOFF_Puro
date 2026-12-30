@@ -95,6 +95,7 @@ __all__ = [
     "PlayerPair",
     "PositionHit",
     "PositionIndex",
+    "VERSAO_DO_LEITOR",
     "abrir_pgn",
     "abrir_pgn_bytes",
     "arquivo_fisico",
@@ -1162,6 +1163,27 @@ def chunk_bounds(database: Path, parts: int) -> list[tuple[int, int]]:
                     break
     marcos.append(tamanho)
     return [(marcos[i], marcos[i + 1]) for i in range(len(marcos) - 1) if marcos[i] < marcos[i + 1]]
+
+
+VERSAO_DO_LEITOR = 4
+"""Com que leitor uma posição foi procurada. **Suba quando a mesma base passar a responder outra coisa.**
+
+O cache de posições (`games_cache`) grava este número em cada resposta, ao lado da impressão da base, e
+a de outra versão é perguntada de novo. Sem ele, um conserto daqui não chegava a quem já tinha varrido:
+"a base não conhece" é resposta, e resposta não volta ao alvo.
+
+- **4** -- a linha que começa em `[%clk`, no meio de um comentário, deixa de ser tomada por header e não
+  leva mais o resto dos lances; e a posição que se repete na partida conta uma partida só (`6dcf73e5`,
+  2026-12-19).
+- **3** -- cada linha é lida em UTF-8 e, quando não é, em cp1252: o nome das partidas antigas sai
+  inteiro (S-531, 2026-09-04).
+- **2** -- a variante entre parênteses deixa de ser lida como lance, e o replay parte do `[FEN]`
+  (`b1ef848a`, 2026-08-19).
+- **1** -- o que havia antes.
+
+`tests/test_games_db.py::VersaoDoLeitorTests` reprova quando o código do leitor muda e o número não. A
+árvore de aberturas (`TREE_VERSION`) e o índice por nome (`INDEX_VERSION`) leem pelas mesmas funções:
+mudou aqui, confira os dois."""
 
 
 def _scan_positions_chunk(argumento: tuple[Path, int, int, frozenset[str], frozenset[int], int]) -> PositionIndex:

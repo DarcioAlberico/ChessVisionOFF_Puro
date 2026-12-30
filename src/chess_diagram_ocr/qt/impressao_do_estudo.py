@@ -264,6 +264,7 @@ class FolhaDoEstudo:
             virado=bloco.virado,
             cores=cores_da_pele(PADRAO),
             titulo=self.titulo,
+            setas=bloco.setas,
         )
         renderizador = QSvgRenderer(QByteArray(texto.encode("utf-8")))
         if not renderizador.isValid():

@@ -34,6 +34,7 @@ from typing import Any, Protocol
 
 from PyQt6.QtWidgets import QWidget
 
+from chess_diagram_ocr.qt.decisoes_de_diagrama import entregar_guardadas
 from chess_diagram_ocr.ui.busy import BusyRegistry, BusyToken
 
 __all__ = ["COMANDOS", "MOTIVO_AUSENTE", "ImportadorDoLivro", "Ponte", "disponivel", "estados_do_trilho", "montar"]
@@ -45,7 +46,8 @@ COMANDOS: tuple[str, ...] = ("importar_livro", "cancelar_importacao", "primeira_
 
 MOTIVO_AUSENTE = (
     "Precisa da suíte Caïssa (caissa.ui.views.importacao), que não está ao alcance deste programa.\n"
-    "No Caissa.exe ela vem junto; num checkout, rode com o Python 3.11 da suíte."
+    "No Caissa.exe ela vem junto; num checkout, ela é procurada na pasta ao lado\n"
+    "(Suite_de_Edicao_de_Xadrez) e precisa do fonttools: uv sync."
 )
 
 
@@ -116,6 +118,7 @@ class Ponte:
             self._dizer("Abra um PDF antes de importar o livro.")
             return
         self.resultado = None
+        entregar_guardadas(pdf)
         quantas = len(paginas) if paginas is not None else self._paginas()
         if self.importador.comecar(pdf, self._paginas(), paginas=paginas):
             self.importacoes += 1

@@ -400,6 +400,27 @@ def _marcas_de(valor: object, onde: str) -> tuple[tuple[str, str], ...]:
     return tuple(sorted(valor.items()))
 
 
+TracoNaFolha = tuple[str, float, float, float, float]
+"""`(tipo, x0, y0, x1, y1)`, em casas a partir do canto de a8: a geometria de `marcas_de_casa.Traco`."""
+
+
+def _tracos_de(valor: object, onde: str) -> tuple[TracoNaFolha, ...]:
+    """Os traços do diagrama: `[["seta", 5.0, 4.0, 7.0, 2.0]]`, e ausente é nenhum. Ponto fora do tabuleiro recusa."""
+    if valor is None:
+        return ()
+    if not isinstance(valor, list):
+        raise PaginaInvalida(f"{onde}: traços precisam ser uma lista, veio {valor!r}")
+    saida: list[TracoNaFolha] = []
+    for traco in valor:
+        if not isinstance(traco, list) or len(traco) != 5 or not isinstance(traco[0], str) or not traco[0]:
+            raise PaginaInvalida(f"{onde}: traço inválido {traco!r}")
+        numeros = [n for n in traco[1:] if isinstance(n, int | float) and not isinstance(n, bool) and 0.0 <= n <= 8.0]
+        if len(numeros) != 4:
+            raise PaginaInvalida(f"{onde}: traço inválido {traco!r}")
+        saida.append((traco[0], float(numeros[0]), float(numeros[1]), float(numeros[2]), float(numeros[3])))
+    return tuple(saida)
+
+
 def _procedencia_de(valor: Any, onde: str) -> Procedencia:
     if valor not in PROCEDENCIAS:
         raise PaginaInvalida(f"{onde}: procedência {valor!r} não é uma de {PROCEDENCIAS}")
@@ -788,7 +809,10 @@ class BlocoDeDiagrama:
     """As marcas impressas nas casas, `(("c6", "bolinha-branca"), ...)`, ordenadas pela casa: o que o
     detector clássico e o modelo de marcas leram **juntos** no recorte (`opiniao_das_marcas`). São
     leitura, como `placement`, e vão com a folha ao livro da suíte. Tupla, e não dicionário, para o
-    bloco continuar imutável e comparável."""
+    bloco continuar imutável e comparável. O que a pessoa anotou no Resultado vence na casa dela."""
+    tracos: tuple[TracoNaFolha, ...] = ()
+    """As setas, retas e molduras que **a pessoa** anotou ou aceitou no Resultado. Nunca só do detector:
+    ele é um leitor sozinho, e um leitor sozinho não põe marca no livro (`opiniao_das_marcas`)."""
 
     @property
     def texto(self) -> str:
@@ -810,6 +834,7 @@ class BlocoDeDiagrama:
             "placement": self.placement,
             # Só quando há: a folha sem marca grava byte a byte o que gravava antes delas.
             **({"marcas": dict(self.marcas)} if self.marcas else {}),
+            **({"tracos": [list(traco) for traco in self.tracos]} if self.tracos else {}),
         }
 
     @classmethod
@@ -821,6 +846,7 @@ class BlocoDeDiagrama:
             procedencia=_procedencia_de(dados.get("procedencia"), onde),
             placement=str(dados.get("placement", "")),
             marcas=_marcas_de(dados.get("marcas"), onde),
+            tracos=_tracos_de(dados.get("tracos"), onde),
         )
 
 
@@ -1251,6 +1277,34 @@ class PaginaLida:
                 return bloco
             novas = tuple(sorted((str(casa), str(tipo)) for casa, tipo in lidas.items()))
             return replace(bloco, marcas=novas) if novas != bloco.marcas else bloco
+
+        colunas = tuple(replace(c, blocos=tuple(com(b) for b in c.blocos)) for c in self.colunas)
+        return self if colunas == self.colunas else replace(self, colunas=colunas)
+
+    def com_anotacao(
+        self,
+        indice: int,
+        casas: Mapping[str, str],
+        tracos: Sequence[TracoNaFolha],
+        *,
+        lidas: Mapping[str, str] | None = None,
+        antes: Mapping[str, str] | None = None,
+    ) -> PaginaLida:
+        """A mesma página com o que a pessoa anotou no diagrama `indice`: as casas dela por cima das lidas, e os traços.
+
+        `lidas` são as marcas que os dois leitores deram a esse diagrama. Sem elas -- a folha que veio do
+        caderno, cujos diagramas ninguém releu nesta sessão -- a base é o que o bloco tem **menos `antes`**, a
+        anotação anterior da pessoa: é o que deixa a marca desfeita sair da folha. Devolve **a própria página**
+        quando nada muda.
+        """
+
+        def com(bloco: Bloco) -> Bloco:
+            if not isinstance(bloco, BlocoDeDiagrama) or bloco.indice != indice:
+                return bloco
+            retiradas = antes or {}
+            base = lidas if lidas is not None else {c: t for c, t in bloco.marcas if retiradas.get(c) != t}
+            novo = replace(bloco, marcas=tuple(sorted({**base, **casas}.items())), tracos=tuple(tracos))
+            return novo if novo != bloco else bloco
 
         colunas = tuple(replace(c, blocos=tuple(com(b) for b in c.blocos)) for c in self.colunas)
         return self if colunas == self.colunas else replace(self, colunas=colunas)

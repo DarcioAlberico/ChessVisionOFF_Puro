@@ -3,7 +3,7 @@
     cvoff-games --all                        # relata, sem escrever nada
     cvoff-games --all --apply                # grava lance, vez e headers nas anotações
     cvoff-games --all --census               # o estado do acervo; não abre a base
-    cvoff-games --limpar-cache               # apaga do cache o que é de outro conjunto de bases
+    cvoff-games --limpar-cache               # apaga do cache o que não responde por estas bases
     cvoff-games --build-index                # o índice por nome; relê só o que mudou (S-532)
     cvoff-games --build-index --podar        # idem, e tira do índice a base que saiu da pasta (S-809)
     cvoff-games --build-tree                 # a árvore de aberturas por posição (S-535)
@@ -26,7 +26,8 @@ medir um livro isolado, não para processar o acervo.
 
 **E, desde a S-84, o que já foi perguntado não é perguntado de novo.** O cache guarda a
 resposta por posição -- inclusive "a base não conhece esta" --, então a segunda execução custa
-segundos e um livro novo custa só as posições que ele trouxe.
+segundos e um livro novo custa só as posições que ele trouxe. A exceção é o programa ter mudado o
+jeito de ler as partidas: aí a resposta antiga não vale, e a posição é perguntada mais uma vez.
 
 **A Galeria é dona do arquivo de anotação.** Com o livro aberto naquela aba, ela tem a versão
 dela em memória e vai regravá-la ao editar -- então `--apply` num livro aberto perde o que
@@ -159,8 +160,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--limpar-cache",
         action="store_true",
         help=(
-            "apaga do cache as posições respondidas por outro conjunto de bases e sai (S-806). É o "
-            "único caminho que apaga: abrir com outra base só deixa de usá-las."
+            "apaga do cache as posições respondidas por outro conjunto de bases, ou por uma versão "
+            "anterior da leitura, e sai (S-806). É o único caminho que apaga: abrir com outra base só "
+            "deixa de usá-las."
         ),
     )
     parser.add_argument(
@@ -368,6 +370,11 @@ def _positions_index(bases: list[Path], alvos: set[str], args: argparse.Namespac
             f"cache: {len(cache)} posição(ões) já perguntada(s), "
             f"{cache.answered_of(alvos)} deste acervo com resposta"
         )
+        if cache.de_outro_leitor:
+            print(
+                f"cache: {cache.de_outro_leitor} posição(ões) de uma versão anterior da leitura não valem "
+                "mais, e são perguntadas de novo quando fazem falta"
+            )
 
         if faltando:
             print(f"a varrer: {len(faltando)}  (as outras {len(alvos) - len(faltando)} saem do cache)")
@@ -449,8 +456,9 @@ def _census(indices: dict[Path, GalleryIndex], args: argparse.Namespace) -> int:
         if not perguntadas:
             if cache.guardadas:
                 print(
-                    f"O cache em {args.cache} guarda {cache.guardadas} posição(ões), todas respondidas por "
-                    "outro conjunto de bases: nenhuma vale para este. Para responder a este:  cvoff-games --all"
+                    f"O cache em {args.cache} guarda {cache.guardadas} posição(ões), respondidas por outro "
+                    "conjunto de bases ou por uma versão anterior da leitura: nenhuma vale para este. Para "
+                    "responder a este:  cvoff-games --all"
                 )
             else:
                 print(f"Cache vazio em {args.cache}. Para produzi-lo:  cvoff-games --all")
@@ -541,7 +549,7 @@ def _limpar_o_cache(args: argparse.Namespace) -> int:
         return EXIT_BAD_INPUT
     with open_store(args.cache, database=bases) as cache:
         removidas = cache.limpar()
-        print(f"cache: {removidas} posição(ões) de outro conjunto de bases apagadas; {len(cache)} ficam")
+        print(f"cache: {removidas} posição(ões) que não respondiam por estas bases apagadas; {len(cache)} ficam")
     return 0
 
 
