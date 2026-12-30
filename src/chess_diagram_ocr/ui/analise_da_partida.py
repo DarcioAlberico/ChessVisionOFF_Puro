@@ -491,7 +491,7 @@ def resumo(avaliados: Sequence[Any] | None) -> str:
             f"perda média {perda_media(avaliados, brancas=brancas)} centipeões"
         )
         partes.append(f"{nome}: {detalhe or 'sem erro'} — {numeros}")
-    return f"{total} lance(s) analisados. " + " | ".join(partes)
+    return f"{total} lance(s) analisados. " + " · ".join(partes)
 
 
 def frase_de_progresso(feito: int, total: int, san: str = "") -> str:

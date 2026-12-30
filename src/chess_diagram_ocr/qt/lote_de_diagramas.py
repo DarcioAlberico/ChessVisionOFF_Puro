@@ -316,6 +316,11 @@ class DialogoDoLote(QDialog):
         for tamanho in TAMANHOS:
             self.cmb_tamanho.addItem(f"{tamanho} px", tamanho)
         self.cmb_tamanho.setCurrentIndex([*TAMANHOS].index(TAMANHO_PADRAO))
+        # A escolha editável tem um `QLineEdit` dentro, e é ele que recebe o foco: sem nome
+        # próprio ele chegava ao leitor de tela como "Campo de texto" no grupo "Tamanho".
+        editor_do_tamanho = self.cmb_tamanho.lineEdit()
+        if editor_do_tamanho is not None:
+            editor_do_tamanho.setAccessibleName("Tamanho em pixels")
         self.cmb_pele = QComboBox(self)
         for registro_de_pele in PELES_DO_DIAGRAMA:
             self.cmb_pele.addItem(registro_de_pele.rotulo, registro_de_pele.nome)
