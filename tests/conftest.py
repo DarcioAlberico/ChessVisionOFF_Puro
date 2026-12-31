@@ -73,6 +73,10 @@ sem uso: o programa cria `data/` quando precisa, e sem `pgn_database/` não há 
 os.environ.update({variavel: str(pasta) for variavel, pasta in DESVIOS.items()})
 # O modelo de marcas mora em `models/`, fora do `data/`: aponta para um que não existe, e quem testa o modelo o injeta.
 os.environ["CVOFF_MODELO_DE_MARCAS"] = str(Path(DADOS_DA_SUITE.name) / "models" / "marcas.pt")
+# Vazia é "não procure a suíte Caïssa ao lado". O `app_pyqt.main()` a punha no `sys.path` do processo inteiro, e toda
+# janela dos testes seguintes ganhava a aba Rotulagem, com o projeto de verdade de quem roda: um PDF mudado de pasta
+# abria uma caixa de erro e reprovava três testes que nada têm com ele -- só na suíte inteira, e só nesta máquina.
+os.environ["CVOFF_SUITE_DIR"] = ""
 
 
 def caminhos_pth_inexistentes() -> list[tuple[Path, str]]:

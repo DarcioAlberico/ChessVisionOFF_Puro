@@ -62,5 +62,14 @@ class SuiteVizinhaTests(unittest.TestCase):
         self.assertLess(main.index("por_ao_alcance()"), main.index("import JanelaPrincipal"))
 
 
+class SuiteDesligadaNosTestesTests(unittest.TestCase):
+    def test_a_suite_de_testes_nao_procura_o_checkout_ao_lado(self) -> None:
+        """O `conftest` a desliga: sem isso o `sys.path` do processo dependia de quem rodou antes."""
+        antes = list(sys.path)
+        self.assertEqual(os.environ.get(sv.ENV_SUITE_DIR), "")
+        self.assertIsNone(sv.por_ao_alcance())
+        self.assertEqual(sys.path, antes)
+
+
 if __name__ == "__main__":
     unittest.main()
