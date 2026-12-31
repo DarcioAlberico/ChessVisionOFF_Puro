@@ -22,7 +22,7 @@ import cv2
 import fitz
 import numpy as np
 from ambiente_de_teste import pasta_temporaria
-from qt_app import MOTIVO, TEM_PYQT, aplicacao, esperar, esperar_ate
+from qt_app import MOTIVO, TEM_PYQT, aplicacao, descartar, esperar, esperar_ate
 
 from chess_diagram_ocr.detection import DiagramCandidate
 from chess_diagram_ocr.fen_utils import check_position
@@ -840,13 +840,24 @@ class SelftestTests(unittest.TestCase):
         app_pyqt = self._app_pyqt()
         if not Path(app_pyqt.DEFAULT_MODEL_PATH).exists():
             self.skipTest(f"sem checkpoint em {app_pyqt.DEFAULT_MODEL_PATH}: o pipeline nao roda")
-        self.assertEqual(
-            0,
-            app_pyqt.selftest(
-                pdf_de_teste(self.pasta / "livro.pdf"),
-                caminho_do_cache=self.pasta / "posicoes.sqlite",
-            ),
-        )
+        montar = app_pyqt._janela_do_auto_teste
+
+        def montar_e_descartar_no_fim(*args, **kwargs):
+            """O auto-teste não destrói a janela: no produto o processo acaba ali. Aqui ele segue, e a guarda de
+            atalhos dela, que é filtro da aplicação inteira, comia a seta e o Ctrl+Enter dos testes seguintes."""
+            janela = montar(*args, **kwargs)
+            self.addCleanup(descartar, janela)
+            return janela
+
+        with mock.patch.object(app_pyqt, "_janela_do_auto_teste", side_effect=montar_e_descartar_no_fim) as montada:
+            self.assertEqual(
+                0,
+                app_pyqt.selftest(
+                    pdf_de_teste(self.pasta / "livro.pdf"),
+                    caminho_do_cache=self.pasta / "posicoes.sqlite",
+                ),
+            )
+        montada.assert_called_once()
 
     def test_sem_checkpoint_o_codigo_de_saida_e_o_do_arquivo_que_falta(self) -> None:
         """O outro lado, e **este roda em toda maquina**: sem o `.pt` o programa abre e nao le.
