@@ -472,7 +472,8 @@ class JanelaTests(unittest.TestCase):
             # `addCleanup(janela.close)` abaixo dispara o `closeEvent`, que grava.
             caminho_do_estado=self.pasta / "janela.json",
         )
-        self.addCleanup(janela.deleteLater)
+        # `descartar`, e não `deleteLater`: a janela viva engole as setas do arquivo de teste seguinte.
+        self.addCleanup(descartar, janela)
         self.addCleanup(janela.close)
         janela.resize(1000, 700)
         return janela
@@ -1003,7 +1004,7 @@ class JanelaDoAutoTesteTests(unittest.TestCase):
 
         app_pyqt = SelftestTests._app_pyqt()
         janela = app_pyqt._janela_do_auto_teste(ServicoComLeituraFixa([]), self.pasta)
-        self.addCleanup(janela.deleteLater)
+        self.addCleanup(descartar, janela)
         self.addCleanup(janela.close)
         self.assertNotEqual(CAMINHO_DO_ESTADO, janela._caminho_do_estado)
         self.assertEqual(self.pasta, janela._caminho_do_estado.parent)
