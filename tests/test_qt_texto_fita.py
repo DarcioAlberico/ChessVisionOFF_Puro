@@ -185,6 +185,37 @@ class FitaTests(_Aba):
         self.painel.aplicar_estado(estado)
         self.assertTrue(self.painel.fita.recolhida)
 
+    def test_devolver_a_fita_mostra_so_a_aba_atual(self) -> None:
+        """Ao abrir, o estado devolve a fita; as páginas que não estão à frente seguem escondidas.
+
+        Um `show()` em todas deixava os botões das outras cinco abas na cadeia do Tab, com região
+        visível vazia: o portão do teclado contava 46 controles fora da vista na aba Texto.
+        """
+        from chess_diagram_ocr.ui.state import AppState
+
+        fita = self.painel.fita
+        self.painel.aplicar_estado(AppState())  # texto_fita_recolhida=False, como em todo início
+        self.app.processEvents()
+        self.assertFalse(fita.recolhida)
+        atual = fita.currentIndex()
+        for indice in range(fita.count()):
+            self.assertEqual(fita.widget(indice).isVisible(), indice == atual, f"página {indice}")
+        escondidos = [
+            acao for acao, botao in fita.botoes.items()
+            if botao.isVisible() and botao.visibleRegion().isEmpty()
+        ]
+        self.assertEqual(escondidos, [], "botões visíveis sem região à vista, fora da aba atual")
+        self.painel.alternar_fita()
+        self.painel.alternar_fita()
+        self.app.processEvents()
+        for indice in range(fita.count()):
+            self.assertEqual(fita.widget(indice).isVisible(), indice == atual, f"página {indice} depois do Ctrl+F1 duplo")
+        outra = (atual + 1) % fita.count()
+        fita.setCurrentIndex(outra)
+        self.app.processEvents()
+        self.assertTrue(fita.widget(outra).isVisible())
+        self.assertFalse(fita.widget(atual).isVisible())
+
 
 class CorpoEmPontosTests(_Aba):
     """S-631."""

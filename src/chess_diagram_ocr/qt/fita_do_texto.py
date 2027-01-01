@@ -185,12 +185,20 @@ class FitaDoTexto(QTabWidget):
         return self.recolhida
 
     def definir_recolhida(self, recolhida: bool) -> None:
-        """Só as abas (S-652). O conteúdo some e a altura cai à da barra de abas."""
+        """Só as abas (S-652). O conteúdo some e a altura cai à da barra de abas.
+
+        **Ao devolver, só a aba atual volta a aparecer.** A pilha do `QTabWidget` mostra uma
+        página e esconde as outras; um `show()` em todas as páginas deixava as cinco que não
+        estão à frente visíveis por baixo da atual -- e o Tab passava por cada botão delas, com
+        região visível vazia (o portão do teclado contava 46 controles fora da vista na aba
+        Texto). A pilha segue cuidando das trocas de aba.
+        """
         self.recolhida = bool(recolhida)
+        atual = self.currentIndex()
         for indice in range(self.count()):
             pagina = self.widget(indice)
             if pagina is not None:
-                pagina.setVisible(not self.recolhida)
+                pagina.setVisible(not self.recolhida and indice == atual)
         barra_de_abas = self.tabBar()
         if self.recolhida and barra_de_abas is not None:
             self.setMaximumHeight(barra_de_abas.sizeHint().height() + 2)
